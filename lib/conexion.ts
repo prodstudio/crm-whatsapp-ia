@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import postgres from "postgres";
 import { ErrorCrm } from "./errores";
 import { logAviso } from "./log";
+import { ESPERA_MAXIMA_MS, poolReciclable, REPOSO_MAXIMO_MS } from "./pool-reciclable";
 
 // La conexión con Postgres. Por defecto es un Postgres embebido, PGlite, en la carpeta `datos` del
 // proyecto: no hace falta crear ninguna cuenta. Con SUPABASE_DB_URL en .env, la base de datos de
@@ -76,12 +77,15 @@ function conectarSupabase(url: string): Conexion {
   // En Vercel la instancia se congela entre peticiones. Mientras tanto el pooler puede cerrar las
   // conexiones sin que el cliente se entere, y la primera consulta al despertar se queda esperando en
   // un socket muerto hasta que Vercel corta la función (300 s). Por eso, tras un rato sin uso, se
-  // descartan y se abren otras. En un servidor fijo no hace falta: el proceso nunca se congela.
-  const pool = poolReciclable(crear, process.env.VERCEL ? REPOSO_MAXIMO_MS : 0, Date.now, (viejo) => {
-    void viejo.end({ timeout: 0 }).catch(() => {});
+  // descartan y se abren otras. Y una consulta sin respuesta en 20 s descarta también las conexiones;
+  // si solo lee, se repite una vez. En un servidor fijo no hace falta: el proceso nunca se congela.
+  const pool = poolReciclable(crear, (viejo) => void viejo.end({ timeout: 0 }).catch(() => {}), {
+    reposoMs: process.env.VERCEL ? REPOSO_MAXIMO_MS : 0,
+    esperaMs: process.env.VERCEL ? ESPERA_MAXIMA_MS : 0,
   });
   return {
-    filas: <T>(texto: string, parametros?: unknown[]) => pool.usar((s) => consultas(s).filas<T>(texto, parametros)),
+    filas: <T>(texto: string, parametros?: unknown[]) =>
+      pool.usar((s) => consultas(s).filas<T>(texto, parametros), { repetible: soloLee(texto) }),
     ejecutar: (texto, parametros) => pool.usar((s) => consultas(s).ejecutar(texto, parametros)),
     transaccion: (trabajo) =>
       pool.usar(async (s) => (await s.begin((tx) => trabajo(consultas(tx)))) as Awaited<ReturnType<typeof trabajo>>),
@@ -89,34 +93,9 @@ function conectarSupabase(url: string): Conexion {
   };
 }
 
-/** Sin consultas durante más de esto, en Vercel la siguiente abre conexiones nuevas. */
-export const REPOSO_MAXIMO_MS = 5_000;
-
-/**
- * Un pool que se cambia por otro nuevo si lleva más de `reposoMs` sin uso y no tiene nada en marcha
- * (con `reposoMs` 0, nunca). El viejo se entrega a `soltar` para cerrarlo sin esperar.
- */
-export function poolReciclable<P>(crear: () => P, reposoMs: number, ahora: () => number, soltar: (viejo: P) => void) {
-  let pool = crear();
-  let enMarcha = 0;
-  let ultimoUso = ahora();
-  return {
-    actual: () => pool,
-    async usar<T>(trabajo: (p: P) => Promise<T>): Promise<T> {
-      if (reposoMs > 0 && enMarcha === 0 && ahora() - ultimoUso > reposoMs) {
-        const viejo = pool;
-        pool = crear();
-        soltar(viejo);
-      }
-      enMarcha++;
-      try {
-        return await trabajo(pool);
-      } finally {
-        enMarcha--;
-        ultimoUso = ahora();
-      }
-    },
-  };
+/** Una consulta que solo lee: se puede repetir sin cambiar nada dos veces. */
+export function soloLee(texto: string): boolean {
+  return /^\s*SELECT\b/i.test(texto) && !/\b(INSERT|UPDATE|DELETE|FOR\s+UPDATE|nextval|pg_advisory)/i.test(texto);
 }
 
 // ---- El cerrojo de la carpeta: dos CRM con los mismos datos se pisarían ----

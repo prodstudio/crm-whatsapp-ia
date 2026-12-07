@@ -1,6 +1,7 @@
 import { almacenEnBd } from "./almacen";
 import { descifrar } from "./cifrado";
 import { NOMBRES_DE_CLAVES } from "./nombres-claves";
+import { ESPERA_MAXIMA_MS, type PoolReciclable, poolReciclable, REPOSO_MAXIMO_MS } from "./pool-reciclable";
 
 // En Vercel no hay un proceso que viva mucho ni un disco: las claves que se pegan en el panel están en la
 // base de datos (cifradas) y cada instancia las copia a process.env, que es de donde las lee todo el
@@ -25,7 +26,7 @@ interface Estado {
   enCurso: Map<string, Promise<void>>;
   avisado: number;
   lector?: LectorDeClaves;
-  cliente?: Promise<import("postgres").Sql>;
+  cliente?: Promise<PoolReciclable<import("postgres").Sql>>;
 }
 const g = globalThis as unknown as { __entorno?: Estado };
 const estado = (): Estado => (g.__entorno ??= { base: null, hasta: new Map(), enCurso: new Map(), avisado: 0 });
@@ -53,18 +54,28 @@ async function lectorPorDefecto(nombres: readonly string[]): Promise<Filas[]> {
   const url = process.env.SUPABASE_DB_URL;
   if (!url) throw new Error("Falta SUPABASE_DB_URL");
   e.cliente ??= import("postgres").then(({ default: postgres }) =>
-    postgres(url, {
-      max: 1,
-      prepare: false,
-      idle_timeout: 10,
-      connect_timeout: 10,
-      ssl: /@(localhost|127\.0\.0\.1)[:/]/.test(url) ? false : "require",
-      onnotice: () => {},
-    }),
+    // Como en lib/conexion.ts: tras un rato sin uso (la instancia pudo congelarse) o sin respuesta, una conexión nueva.
+    poolReciclable(
+      () =>
+        postgres(url, {
+          max: 1,
+          prepare: false,
+          idle_timeout: 10,
+          connect_timeout: 10,
+          ssl: /@(localhost|127\.0\.0\.1)[:/]/.test(url) ? false : "require",
+          onnotice: () => {},
+        }),
+      (viejo) => void viejo.end({ timeout: 0 }).catch(() => {}),
+      { reposoMs: process.env.VERCEL ? REPOSO_MAXIMO_MS : 0, esperaMs: process.env.VERCEL ? ESPERA_MAXIMA_MS : 0 },
+    ),
   );
-  const sql = await e.cliente;
+  const cliente = await e.cliente;
   try {
-    return (await sql.unsafe("SELECT nombre, valor, borrada FROM claves WHERE nombre = ANY($1)", [[...nombres]])) as unknown as Filas[];
+    return await cliente.usar(
+      async (sql) =>
+        (await sql.unsafe("SELECT nombre, valor, borrada FROM claves WHERE nombre = ANY($1)", [[...nombres]])) as unknown as Filas[],
+      { repetible: true },
+    );
   } catch (error) {
     // Sin la tabla aún (primera vez, antes de que nadie haya preparado la base): no hay claves guardadas.
     if ((error as { code?: string }).code === "42P01") return [];
