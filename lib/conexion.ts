@@ -54,7 +54,7 @@ function conectarSupabase(url: string): Conexion {
   // 6543), no. Las que no llevan parámetros, como el esquema, van sin preparar.
   const preparadas = !/:6543\//.test(url);
   const opciones = (parametros: unknown[]) => ({ prepare: preparadas && parametros.length > 0 });
-  const sql = postgres(url, {
+  const crear = () => postgres(url, {
     prepare: preparadas,
     // En Vercel cada instancia es pequeña y hay muchas: pocas conexiones cada una (el pooler de Supabase
     // tiene un tope para todas) y se sueltan al quedarse paradas. En un servidor fijo, 5 y siempre abiertas.
@@ -73,10 +73,49 @@ function conectarSupabase(url: string): Conexion {
     ejecutar: async (texto, parametros = []) =>
       (await s.unsafe(texto, parametros as postgres.ParameterOrJSON<never>[], opciones(parametros))).count,
   });
+  // En Vercel la instancia se congela entre peticiones. Mientras tanto el pooler puede cerrar las
+  // conexiones sin que el cliente se entere, y la primera consulta al despertar se queda esperando en
+  // un socket muerto hasta que Vercel corta la función (300 s). Por eso, tras un rato sin uso, se
+  // descartan y se abren otras. En un servidor fijo no hace falta: el proceso nunca se congela.
+  const pool = poolReciclable(crear, process.env.VERCEL ? REPOSO_MAXIMO_MS : 0, Date.now, (viejo) => {
+    void viejo.end({ timeout: 0 }).catch(() => {});
+  });
   return {
-    ...consultas(sql),
-    transaccion: async (trabajo) => (await sql.begin((tx) => trabajo(consultas(tx)))) as Awaited<ReturnType<typeof trabajo>>,
-    cerrar: () => sql.end({ timeout: 5 }),
+    filas: <T>(texto: string, parametros?: unknown[]) => pool.usar((s) => consultas(s).filas<T>(texto, parametros)),
+    ejecutar: (texto, parametros) => pool.usar((s) => consultas(s).ejecutar(texto, parametros)),
+    transaccion: (trabajo) =>
+      pool.usar(async (s) => (await s.begin((tx) => trabajo(consultas(tx)))) as Awaited<ReturnType<typeof trabajo>>),
+    cerrar: () => pool.actual().end({ timeout: 5 }),
+  };
+}
+
+/** Sin consultas durante más de esto, en Vercel la siguiente abre conexiones nuevas. */
+export const REPOSO_MAXIMO_MS = 5_000;
+
+/**
+ * Un pool que se cambia por otro nuevo si lleva más de `reposoMs` sin uso y no tiene nada en marcha
+ * (con `reposoMs` 0, nunca). El viejo se entrega a `soltar` para cerrarlo sin esperar.
+ */
+export function poolReciclable<P>(crear: () => P, reposoMs: number, ahora: () => number, soltar: (viejo: P) => void) {
+  let pool = crear();
+  let enMarcha = 0;
+  let ultimoUso = ahora();
+  return {
+    actual: () => pool,
+    async usar<T>(trabajo: (p: P) => Promise<T>): Promise<T> {
+      if (reposoMs > 0 && enMarcha === 0 && ahora() - ultimoUso > reposoMs) {
+        const viejo = pool;
+        pool = crear();
+        soltar(viejo);
+      }
+      enMarcha++;
+      try {
+        return await trabajo(pool);
+      } finally {
+        enMarcha--;
+        ultimoUso = ahora();
+      }
+    },
   };
 }
 
