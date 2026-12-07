@@ -66,7 +66,12 @@ async function lectorPorDefecto(nombres: readonly string[]): Promise<Filas[]> {
           onnotice: () => {},
         }),
       (viejo) => void viejo.end({ timeout: 0 }).catch(() => {}),
-      { reposoMs: process.env.VERCEL ? REPOSO_MAXIMO_MS : 0, esperaMs: process.env.VERCEL ? ESPERA_MAXIMA_MS : 0 },
+      {
+        reposoMs: process.env.VERCEL ? REPOSO_MAXIMO_MS : 0,
+        esperaMs: process.env.VERCEL ? ESPERA_MAXIMA_MS : 0,
+        // Una conexión: una consulta a la vez (proxy.ts y la página pueden pedir claves a la vez).
+        concurrencia: 1,
+      },
     ),
   );
   const cliente = await e.cliente;
