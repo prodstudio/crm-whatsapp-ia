@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { FormularioEntrar } from "@/cliente/configuracion/acceso";
 import { configuracionParaPintar } from "@/lib/configuracion-servidor";
+import { hidratarEntorno } from "@/lib/entorno";
 import { REGLA_CLAVE_PANEL } from "@/lib/sesion";
 import { modoServidor } from "@/lib/tunel";
 
@@ -14,6 +15,8 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function Entrar({ searchParams }: PageProps<"/entrar">) {
   if (!modoServidor()) redirect("/panel");
+  // Sin caché: lo que se enseña (entrar o crear la contraseña) depende de lo que haya ahora en la base de datos.
+  await hidratarEntorno({ forzar: true });
   const parametros = await searchParams;
   const crudo = parametros.volver;
   const volver = typeof crudo === "string" ? crudo : null;

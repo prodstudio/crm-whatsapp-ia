@@ -6,6 +6,7 @@ import { volvioAEscribir } from "@/lib/hilo";
 import { log } from "@/lib/log";
 import { formatoImporte, importeMaximo, momentoDeHueco, MONEDAS } from "@/lib/negocio";
 import { MOTIVOS_NO_SIGUE, type MotivoNoSigue } from "@/lib/tipos";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Cómo fue la cita: «Ha dicho que sí» (con el importe y, si la hay, la señal cobrada) o «No sigue»
 // (con un motivo). «Reabrir» lo deshace y «visto» apaga el «Ha vuelto a escribir». Solo lo decide
@@ -23,6 +24,7 @@ function error(status: number, mensaje: string, campo?: string): Response {
 const esEntero = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = (await request.json().catch(() => null)) as unknown;
   const cuerpo = (typeof leido === "object" && leido !== null && !Array.isArray(leido) ? leido : {}) as Record<string, unknown>;
 

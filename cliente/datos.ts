@@ -61,6 +61,11 @@ let abierto = false;
 let desfase = 0;
 let reintento: ReturnType<typeof setTimeout> | null = null;
 let retraso = REINTENTO_MIN_MS;
+/** Fallos seguidos sin haber abierto nunca el flujo: si el servidor no lo ofrece (Vercel), se insiste muy poco. */
+let fallosSinAbrir = 0;
+let seAbrioAlgunaVez = false;
+const FALLOS_ANTES_DE_RENDIRSE = 3;
+const REINTENTO_SIN_FLUJO_MS = 5 * 60_000;
 
 function ponerAbierto(valor: boolean): void {
   if (abierto === valor) return;
@@ -124,7 +129,8 @@ function traducir(nombre: string, datos: string): EventoPanel | null {
 
 function programarReintento(): void {
   if (reintento !== null || oyentes.size === 0) return;
-  const espera = retraso;
+  const espera = !seAbrioAlgunaVez && fallosSinAbrir >= FALLOS_ANTES_DE_RENDIRSE ? REINTENTO_SIN_FLUJO_MS : retraso;
+  if (!seAbrioAlgunaVez) fallosSinAbrir += 1;
   retraso = Math.min(retraso * 2, REINTENTO_MAX_MS);
   reintento = setTimeout(() => {
     reintento = null;
@@ -141,6 +147,8 @@ function abrir(): void {
   esta.onopen = () => {
     if (fuente !== esta) return;
     retraso = REINTENTO_MIN_MS;
+    fallosSinAbrir = 0;
+    seAbrioAlgunaVez = true;
     ponerAbierto(true);
   };
   esta.onerror = () => {

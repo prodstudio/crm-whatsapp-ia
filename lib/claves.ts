@@ -8,31 +8,16 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path";
 import * as envNext from "@next/env";
 import type { EstadoClave, NombreClave } from "./api-tipos";
+import { almacenEnBd } from "./almacen";
 import { cambioDeSistema } from "./cambio-sistema";
+import { cifrar, ErrorCifrado } from "./cifrado";
 import { explicar, explicarClaude, type ErrorExplicado } from "./errores";
 import { log } from "./log";
+import { CLAVES_DESDE_EL_PANEL, NOMBRES_DE_CLAVES } from "./nombres-claves";
 
-/** Lo que un navegador puede guardar. El servidor guarda además las que genera o elige él. */
-export const CLAVES_DESDE_EL_PANEL: readonly NombreClave[] = [
-  "ANTHROPIC_API_KEY",
-  "WHATSAPP_TOKEN",
-  "META_APP_SECRET",
-  "NGROK_AUTHTOKEN",
-  "GEMINI_API_KEY",
-  "GROQ_API_KEY",
-  "OPENAI_API_KEY",
-] as const;
+export { CLAVES_DESDE_EL_PANEL };
 
-/** Todos los nombres que se pueden escribir en el archivo de claves. Nada de puertos, URL ni BD_LOCAL (I22). */
-const NOMBRES: ReadonlySet<string> = new Set<NombreClave>([
-  ...CLAVES_DESDE_EL_PANEL,
-  "WEBHOOK_VERIFY_TOKEN",
-  "WHATSAPP_PHONE_NUMBER_ID",
-  "WHATSAPP_BUSINESS_ACCOUNT_ID",
-  "SESION_SECRETO",
-  "CLAVE_PANEL_HASH",
-  "CODIGO_ALTA",
-]);
+const NOMBRES: ReadonlySet<string> = new Set<NombreClave>(NOMBRES_DE_CLAVES);
 
 const SALTO = "Esa clave lleva un salto de línea: vuelve a copiarla";
 const NO_SE_PUEDE = "No se ha podido guardar la clave: tiene caracteres que no se pueden guardar";
@@ -210,6 +195,21 @@ export async function guardarClave(
     } catch {
       return { ok: false, error: SALTO };
     }
+    if (almacenEnBd()) {
+      // Sin disco (Vercel): la clave va cifrada a la base de datos y, de ahí, a todas las instancias.
+      try {
+        const { guardarClaveGuardada } = await import("./bd");
+        await guardarClaveGuardada(nombre, cifrar(nombre, valor));
+      } catch (error) {
+        const motivo = error instanceof ErrorCifrado ? error.message : "error al escribir en la base de datos";
+        return { ok: false, error: `No se ha podido guardar la clave: ${motivo}` };
+      }
+      process.env[nombre] = valor;
+      cambioDeSistema();
+      const final = terminaEn(valor) ?? "";
+      log(`Clave guardada: ${nombre} (termina en ${final})`);
+      return { ok: true, terminaEn: final };
+    }
     let archivo: string;
     try {
       archivo = archivoDeClaves();
@@ -245,6 +245,15 @@ export async function guardarClave(
 /** Quita la clave del archivo y de process.env. Sin archivo o sin la clave, no hace nada. */
 export async function borrarClave(nombre: NombreClave): Promise<void> {
   return enCola(async () => {
+    if (almacenEnBd()) {
+      // Con lápida: aunque la variable de entorno del servidor también la traiga, ya no vale.
+      const { borrarClaveGuardada } = await import("./bd");
+      await borrarClaveGuardada(nombre);
+      delete process.env[nombre];
+      cambioDeSistema();
+      log(`Clave borrada: ${nombre}`);
+      return;
+    }
     const archivo = archivoDeClaves();
     const anterior = await leerArchivo(archivo);
     if (anterior === null) return;

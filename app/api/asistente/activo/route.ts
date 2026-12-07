@@ -2,6 +2,7 @@ import type { ErrorApi } from "@/lib/api-tipos";
 import { cambiarAsistente } from "@/lib/configuracion-servidor";
 import { explicarBd } from "@/lib/errores";
 import { logError } from "@/lib/log";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Encender o pausar el asistente. Al pausarlo se guarda desde cuándo.
 
@@ -12,6 +13,7 @@ function errorApi(status: number, error: string): Response {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const cuerpo = (await request.json().catch(() => undefined)) as { activo?: unknown } | null | undefined;
   if (cuerpo === undefined || typeof cuerpo !== "object" || cuerpo === null || Array.isArray(cuerpo)) {
     return errorApi(400, "No se ha entendido la petición");

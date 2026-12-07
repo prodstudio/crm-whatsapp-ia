@@ -56,9 +56,11 @@ function conectarSupabase(url: string): Conexion {
   const opciones = (parametros: unknown[]) => ({ prepare: preparadas && parametros.length > 0 });
   const sql = postgres(url, {
     prepare: preparadas,
-    max: 5,
+    // En Vercel cada instancia es pequeña y hay muchas: pocas conexiones cada una (el pooler de Supabase
+    // tiene un tope para todas) y se sueltan al quedarse paradas. En un servidor fijo, 5 y siempre abiertas.
+    max: process.env.VERCEL ? 3 : 5,
     // Las conexiones no se cierran al quedarse paradas: abrir una nueva cuesta casi un segundo.
-    idle_timeout: 0,
+    idle_timeout: process.env.VERCEL ? 20 : 0,
     connect_timeout: 10,
     ssl: /@(localhost|127\.0\.0\.1)[:/]/.test(url) ? false : "require",
     types: { milisegundos: { to: BIGINT, from: [BIGINT], serialize: (x: number) => String(x), parse: (x: string) => Number(x) } },

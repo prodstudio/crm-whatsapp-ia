@@ -1,5 +1,6 @@
 import { guardarMutaciones, leerLead } from "@/lib/bd";
 import { log } from "@/lib/log";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Tareas del equipo sobre un lead: «llamar el jueves», «pedir planos». Se crean, se marcan y se borran.
 
@@ -11,6 +12,7 @@ function error(mensaje: string, status: number) {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const cuerpo = await request.json().catch(() => null);
   const lead = await leerLead(typeof cuerpo?.leadId === "string" ? cuerpo.leadId : "");
   if (!lead) return error("Ese lead ya no existe", 404);

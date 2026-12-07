@@ -2,6 +2,7 @@ import type { ErrorApi } from "@/lib/api-tipos";
 import { guardarMutaciones, leerLead } from "@/lib/bd";
 import { log } from "@/lib/log";
 import { esEjemplo } from "@/lib/negocio";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // «Volver a permitir mensajes»: el cliente pidió que no le escribieran y luego, por teléfono o en
 // persona, ha dicho que sí. Lo decide el equipo; la mutación escribe «Se le puede volver a escribir:
@@ -14,6 +15,7 @@ function error(status: number, mensaje: string): Response {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = (await request.json().catch(() => null)) as unknown;
   const cuerpo = (typeof leido === "object" && leido !== null && !Array.isArray(leido) ? leido : {}) as Record<string, unknown>;
 

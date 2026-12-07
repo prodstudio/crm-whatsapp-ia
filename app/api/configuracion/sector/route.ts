@@ -3,6 +3,7 @@ import { LIMITES } from "@/lib/configuracion";
 import { cambiarDeNegocio, type Destino } from "@/lib/configuracion-servidor";
 import { logError } from "@/lib/log";
 import { PRESETS } from "@/lib/presets";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Cambiar de tipo de negocio de una vez, con la casilla de los clientes de ejemplo. También aplica un
 // negocio propio (nuevo) y, si el destino ya es el activo, solo cambia el nombre y los ejemplos.
@@ -77,6 +78,7 @@ function destinoDe(d: unknown): Destino | null {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = await leerJson(request, LIMITES.cuerpoConfigBytes);
   if ("respuesta" in leido) return leido.respuesta;
   const cuerpo = leido.cuerpo;

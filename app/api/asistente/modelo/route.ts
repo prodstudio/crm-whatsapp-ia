@@ -2,6 +2,7 @@ import type { ErrorApi } from "@/lib/api-tipos";
 import { comprobarClaveClaude } from "@/lib/claves";
 import { MODELOS, type IdModelo } from "@/lib/configuracion";
 import type { ErrorExplicado } from "@/lib/errores";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Comprueba que la clave de Claude puede usar un modelo, con una llamada de verdad de un token.
 // Solo comprueba: el modelo se guarda en Ajustes con el resto de la configuración.
@@ -15,6 +16,7 @@ function errorApi(status: number, e: ErrorExplicado): Response {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno({ forzar: true });
   const cuerpo = (await request.json().catch(() => undefined)) as { modelo?: unknown } | null | undefined;
   if (cuerpo === undefined || typeof cuerpo !== "object" || cuerpo === null || Array.isArray(cuerpo)) {
     return Response.json({ ok: false, error: "No se ha entendido la petición" } satisfies ErrorApi, { status: 400 });

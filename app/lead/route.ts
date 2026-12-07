@@ -7,6 +7,7 @@ import { modoWhatsApp } from "@/lib/modo-prueba";
 import { NO_DISPONIBLE_EN_PRUEBA } from "@/lib/modo-prueba-reglas";
 import { normalizarTelefono } from "@/lib/regional";
 import { modoServidor } from "@/lib/tunel";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // El formulario de la web. Todo lo hace darDeAlta, el mismo camino que «+ Cliente»: validar, la
 // bienvenida por WhatsApp una sola vez por minuto y móvil, y guardar al cliente solo si ha salido.
@@ -34,6 +35,7 @@ function fuenteRecortada(fuente: unknown): Record<string, string> | undefined {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   // El formulario empieza con la bienvenida, un mensaje aprobado de Meta: en el modo prueba no existe.
   if (modoWhatsApp() === "prueba") {
     return Response.json({ ok: false, error: `${NO_DISPONIBLE_EN_PRUEBA}: el formulario necesita WhatsApp oficial` } satisfies ErrorApi, { status: 409 });

@@ -6,6 +6,7 @@ import { log } from "@/lib/log";
 import { momentoDeHueco } from "@/lib/negocio";
 import { procesarLote } from "@/lib/proceso";
 import type { EstadoLead, Lead } from "@/lib/tipos";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // La etapa que cambia el dueño desde la pastilla de la ficha: «Lo llevo yo», «Devolver a tu
 // asistente», «Es publicidad» y «No es publicidad». A un cliente de ejemplo también: no se le envía
@@ -38,6 +39,7 @@ function error(status: number, mensaje: string): Response {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = (await request.json().catch(() => null)) as unknown;
   const cuerpo = (typeof leido === "object" && leido !== null && !Array.isArray(leido) ? leido : {}) as Record<string, unknown>;
 
@@ -51,7 +53,7 @@ export async function POST(request: Request) {
   if (a === "persona") {
     await guardarMutaciones([{ t: "etapa", leadId: lead.id, ts, a: "persona", motivo: "Lo llevas tú desde el panel" }]);
     // Después de guardar: si el asistente le estaba preparando una respuesta, se cancela antes de enviarla.
-    buzon.tomarControl(lead.telefono, procesarLote);
+    await buzon.tomarControl(lead.telefono, procesarLote);
   } else if (a === "spam") {
     const cfg = await configuracionParaPintar();
     const anularCita = !!lead.visita && momentoDeHueco(lead.visita.id, cfg.calendario.zona) > ts;

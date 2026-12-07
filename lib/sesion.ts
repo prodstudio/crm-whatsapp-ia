@@ -3,6 +3,7 @@
 // aquí (contraseña, hash, secreto o código) sale nunca en una respuesta ni en el registro (I16).
 
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import { almacenEnBd } from "./almacen";
 
 const COOKIE = "crm_sesion";
 const TREINTA_DIAS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -143,6 +144,31 @@ export function intentoLogin(ip: string, ahora: number): { permitido: boolean } 
   lista.push(ahora);
   mapa.set(ip, lista);
   return { permitido: true };
+}
+
+/**
+ * Lo mismo, para todas las instancias a la vez: en Vercel cada petición puede caer en una distinta y un
+ * contador en memoria se esquivaría repartiendo los intentos. Allí cuenta la base de datos. Si no se puede
+ * leer, no se deja pasar (falla cerrado).
+ */
+export async function intentoLoginCompartido(ip: string, ahora: number): Promise<{ permitido: boolean }> {
+  if (!almacenEnBd()) return intentoLogin(ip, ahora);
+  try {
+    const { apuntarIntentoLogin } = await import("./bd");
+    return { permitido: await apuntarIntentoLogin(ip, ahora, INTENTOS_POR_VENTANA, DIEZ_MINUTOS_MS) };
+  } catch {
+    return { permitido: false };
+  }
+}
+
+export async function olvidarIntentosCompartidos(ip: string): Promise<void> {
+  if (!almacenEnBd()) return olvidarIntentos(ip);
+  try {
+    const { olvidarIntentosLogin } = await import("./bd");
+    await olvidarIntentosLogin(ip);
+  } catch {
+    // No poder borrar los fallos de antes solo deja la cuenta como estaba.
+  }
 }
 
 /** Tras entrar bien, los fallos de antes no cuentan: el dueño nunca se queda fuera por sus erratas. */

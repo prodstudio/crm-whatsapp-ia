@@ -1,4 +1,5 @@
 import { darDeAlta } from "@/lib/alta";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // «+ Cliente» en el panel: el dueño añade a alguien a mano. Con permiso, sale la bienvenida por
 // WhatsApp; sin permiso, solo se guarda. Un móvil que ya está devuelve 409 con su ficha.
@@ -6,6 +7,7 @@ import { darDeAlta } from "@/lib/alta";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const cuerpo = await request.json().catch(() => undefined);
   if (!cuerpo || typeof cuerpo !== "object") {
     return Response.json({ ok: false, error: "Revisa los datos del cliente" }, { status: 400 });

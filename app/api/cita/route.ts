@@ -11,6 +11,7 @@ import { esEjemplo } from "@/lib/negocio";
 import type { Mutacion } from "@/lib/tipos";
 import { formas } from "@/lib/vocabulario";
 import { ErrorWhatsApp, enviarTexto } from "@/lib/whatsapp";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Dar, cambiar o anular una cita a mano desde la ficha. Los huecos y las reglas son los mismos que
 // usa el asistente (lib/cita.ts) y la base de datos no deja dos citas en el mismo hueco. Dar o cambiar
@@ -36,6 +37,7 @@ function esHuecoOcupado(e: unknown): boolean {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = (await request.json().catch(() => null)) as unknown;
   const cuerpo = (typeof leido === "object" && leido !== null && !Array.isArray(leido) ? leido : {}) as Record<string, unknown>;
   if (!ACCIONES.includes(cuerpo.accion as Accion)) return error(400, "Elige qué hacer con la cita");

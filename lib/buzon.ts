@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { almacenEnBd } from "./almacen";
 import { registrarMensaje } from "./bd";
+import { BuzonBd } from "./buzon-bd";
 import { logError } from "./log";
 import type { Entrante, Lote } from "./tipos";
 
@@ -23,6 +25,15 @@ interface Hilo {
   acumulado: Entrante[];
   temporizador?: ReturnType<typeof setTimeout>;
   ejecucion?: Ejecucion;
+}
+
+/** Lo que usan el webhook y las rutas del panel: el buzón en memoria (local) y el de la base de datos (Vercel) lo cumplen. */
+export interface BuzonDeMensajes {
+  recibir(mensaje: Entrante, procesar: Procesador): Promise<boolean>;
+  empezarEnvio(ejecucion: Ejecucion, lote: Lote): void;
+  tomarControl(telefono: string, procesar: Procesador): void | Promise<void>;
+  olvidar(telefono: string): void | Promise<void>;
+  reiniciar(): void | Promise<void>;
 }
 
 class Buzon {
@@ -116,6 +127,7 @@ class Buzon {
   }
 }
 
-const global_ = globalThis as unknown as { __buzon?: Buzon };
+const global_ = globalThis as unknown as { __buzon?: Buzon; __buzonBd?: BuzonBd };
 
-export const buzon = (global_.__buzon ??= new Buzon());
+// Sin disco ni proceso fijo (Vercel) el buzón vive en la base de datos (lib/buzon-bd.ts); en local, en memoria.
+export const buzon: BuzonDeMensajes & Partial<Pick<Buzon, "hilos">> = almacenEnBd() ? (global_.__buzonBd ??= new BuzonBd()) : (global_.__buzon ??= new Buzon());

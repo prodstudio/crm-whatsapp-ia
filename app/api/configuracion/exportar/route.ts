@@ -3,6 +3,7 @@ import { leerConfiguracionGuardada } from "@/lib/bd";
 import { normalizarGuardada, sinLogoVersion, type NegocioExportado } from "@/lib/configuracion";
 import { configuracionActiva } from "@/lib/configuracion-servidor";
 import { logError } from "@/lib/log";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // El negocio activo en un archivo, para guardarlo o pasárselo a Claude Code: su configuración propia
 // (sin el logo) y sus instrucciones.
@@ -10,6 +11,7 @@ import { logError } from "@/lib/log";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  await hidratarEntorno();
   try {
     const [{ perfil, config }, raw] = await Promise.all([configuracionActiva(), leerConfiguracionGuardada()]);
     const { sector: _sector, base: _base, ...propia } = normalizarGuardada(raw).perfiles[perfil.id] ?? {};

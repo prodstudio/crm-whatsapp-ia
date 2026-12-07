@@ -4,6 +4,7 @@ import { configuracionParaPintar } from "@/lib/configuracion-servidor";
 import { log } from "@/lib/log";
 import { fechaEn } from "@/lib/negocio";
 import { normalizar } from "@/lib/vocabulario";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // «Descargar sus datos» (RGPD): todo lo que el CRM guarda de un cliente, en un JSON que se descarga.
 
@@ -20,6 +21,7 @@ function slug(nombre: string): string {
 }
 
 export async function GET(request: Request) {
+  await hidratarEntorno();
   const id = new URL(request.url).searchParams.get("id") ?? "";
   const datos = id ? await datosDeCliente(id) : null;
   if (!datos) return Response.json({ ok: false, error: "Ese cliente ya no existe" } satisfies ErrorApi, { status: 404 });

@@ -2,6 +2,7 @@ import type { ErrorApi } from "@/lib/api-tipos";
 import { LIMITES, revisarInstrucciones } from "@/lib/configuracion";
 import { configuracionActiva, guardarInformacion, guardarPrompt, restaurarPrompt } from "@/lib/configuracion-servidor";
 import { logError } from "@/lib/log";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Las instrucciones del asistente desde Ajustes: el texto entero, solo «Lo que tiene que saber de tu
 // negocio» o volver al texto de partida.
@@ -57,6 +58,7 @@ function esObjeto(v: unknown): v is Record<string, unknown> {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = await leerJson(request, LIMITES.cuerpoConfigBytes);
   if ("respuesta" in leido) return leido.respuesta;
   const cuerpo = leido.cuerpo;

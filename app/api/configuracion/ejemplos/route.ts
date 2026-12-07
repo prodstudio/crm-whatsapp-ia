@@ -4,12 +4,14 @@ import { opcionesSemilla } from "@/lib/configuracion";
 import { configuracionParaPintar } from "@/lib/configuracion-servidor";
 import { explicarBd } from "@/lib/errores";
 import { log, logError } from "@/lib/log";
+import { hidratarEntorno } from "@/lib/entorno";
 
 export const dynamic = "force-dynamic";
 
 // Los datos de ejemplo: «cargar» los cambia por los del negocio configurado y «borrar» los quita.
 // Los clientes reales no se tocan en ningún caso.
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const cuerpo: unknown = await request.json().catch(() => null);
   const accion = cuerpo !== null && typeof cuerpo === "object" ? (cuerpo as { accion?: unknown }).accion : undefined;
   if (accion !== "cargar" && accion !== "borrar") {

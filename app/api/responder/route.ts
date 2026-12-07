@@ -7,6 +7,7 @@ import { ventana24h } from "@/lib/hilo";
 import { log, logError, recortar } from "@/lib/log";
 import { esEjemplo } from "@/lib/negocio";
 import { ErrorWhatsApp, enviarTexto } from "@/lib/whatsapp";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Lo que escribe el dueño desde la ficha. Sale por WhatsApp desde el número del negocio y queda en
 // la conversación como «Tú». Solo cuando no le contesta el asistente: porque lo lleva él («Te toca»)
@@ -22,6 +23,7 @@ function error(status: number, mensaje: string, codigo?: ErrorExplicado["codigo"
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = (await request.json().catch(() => null)) as unknown;
   const cuerpo = (typeof leido === "object" && leido !== null && !Array.isArray(leido) ? leido : {}) as Record<string, unknown>;
   const texto = typeof cuerpo.texto === "string" ? cuerpo.texto.trim() : "";

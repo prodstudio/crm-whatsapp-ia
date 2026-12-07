@@ -64,6 +64,17 @@ Es opcional y solo local: Baileys conectado con un QR, no la API de Meta. No lo 
 - **Quien no está en la lista no existe:** ni se guarda ni se contesta (lo filtran el puente y `app/webhook/route.ts`).
 - Se prueba con `MODO_PRUEBA_FALSO=1 node scripts/servidor-pruebas.mjs nuevo` y `node scripts/probar-circuito.mjs --modo-prueba` (un WhatsApp de mentira). Escanear el QR con un móvil de verdad lo prueba el dueño.
 
+## Vercel (sin disco ni proceso fijo)
+
+Con `VERCEL=1` (o `CRM_ALMACEN=bd`) el CRM guarda en la base de datos lo que en local vive en archivos y en memoria. Guía: `DESPLEGAR-VERCEL.md`. Reglas para tocar esto:
+
+- **Las claves** (las de `lib/nombres-claves.ts`) van cifradas (`lib/cifrado.ts`, con `CRM_CIFRADO_CLAVE`) a la tabla `claves`. El código sigue leyéndolas de `process.env`: `lib/entorno.ts` las copia de la base de datos a cada instancia. **Toda ruta (`route.ts`) y página nueva tiene que llamar a `await hidratarEntorno()` al empezar** (`lib/hidratacion.test.ts` lo comprueba). Los flujos de varios pasos (Conectar con Meta, claves) y las decisiones de seguridad (crear la contraseña) usan `{ forzar: true }` y, en lo segundo, `estricto: true`.
+- **`agente.md`** es la fila `agente.md` de la tabla `documentos` (`lib/perfil.ts`). Nunca escribas en el disco en Vercel: es de solo lectura.
+- **Los mensajes de WhatsApp:** `lib/buzon-bd.ts` en vez de `lib/buzon.ts`. Se apuntan en `entrantes` antes de contestar 200 y se procesan en `after()`. Nada de estado en `globalThis` que tenga que ver otra instancia.
+- **Sin SSE:** `/api/eventos` da 204 y el panel sondea `/api/leads` cada 3 s.
+- **Cambiar el esquema** (`ESQUEMA` en `lib/bd.ts`) cambia su huella y la base se vuelve a preparar sola; las tablas nuevas llevan RLS (añádelas a la lista del final).
+- Modo local: nada de esto se activa. Pasa siempre las pruebas en los dos modos (`lib/almacen-bd.test.ts`, `lib/buzon-bd.test.ts`).
+
 ## Seguridad
 
 En local, desde internet solo se llega al webhook: lo garantizan `proxy.ts` (las reglas están en `lib/acceso.ts`) y que el servidor escuche en 127.0.0.1. El modo servidor necesita `CRM_DOMINIO` y la contraseña del panel (`DESPLEGAR.md`). No abras nada más a internet: `/api/leads` devuelve teléfonos y conversaciones.

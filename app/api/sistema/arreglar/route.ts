@@ -4,6 +4,7 @@ import { logError } from "@/lib/log";
 import { apuntarWebhook, suscribirApp } from "@/lib/meta";
 import { estadoConexiones } from "@/lib/sistema";
 import { abrirTunel, urlPublica } from "@/lib/tunel";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // «Arreglar» de Ajustes → Conexiones: apuntar el webhook de Meta aquí, suscribir la app a la cuenta
 // de WhatsApp o abrir el túnel. Después se vuelve a mirar todo, sin esperar a la caché.
@@ -23,6 +24,7 @@ function metaConectada(): boolean {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno({ forzar: true });
   const cuerpo = (await request.json().catch(() => undefined)) as { que?: unknown } | null | undefined;
   if (cuerpo === undefined || typeof cuerpo !== "object" || cuerpo === null || Array.isArray(cuerpo)) {
     return errorApi(400, "No se ha entendido la petición");

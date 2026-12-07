@@ -2,6 +2,7 @@ import type { ErrorApi, PasoMeta, PeticionConectarMeta } from "@/lib/api-tipos";
 import { cambioDeSistema, olvidarConexiones } from "@/lib/cambio-sistema";
 import { conectarPaso } from "@/lib/meta";
 import { modoWhatsApp } from "@/lib/modo-prueba";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // «Conecta tu WhatsApp», paso a paso: cada llamada hace uno y dice cuál va después. El cuerpo lleva
 // claves: no se escribe en ningún registro.
@@ -17,6 +18,7 @@ function errorApi(error: string, campo?: string): Response {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno({ forzar: true });
   if (modoWhatsApp() === "prueba") return errorApi("Estás en modo prueba: pulsa «Pasar a WhatsApp oficial» antes de conectar Meta");
   const cuerpo = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const paso = cuerpo?.paso;
