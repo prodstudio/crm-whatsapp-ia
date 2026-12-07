@@ -20,16 +20,16 @@ En Vercel el CRM se activa solo (`VERCEL=1`). Con `CRM_ALMACEN=archivos` se vuel
 ## 2. Supabase
 
 1. Crea un proyecto en Supabase. Elige la región más cercana a la de Vercel.
-2. **Connect → Session pooler** (puerto **5432**). Copia la cadena y cambia `[YOUR-PASSWORD]` por la contraseña de la base de datos. Si lleva símbolos como `@`, `#` o `/`, cámbialos por su código (`%40`, `%23`, `%2F`) o pon una contraseña sin ellos.
+2. **Connect → Transaction pooler** (puerto **6543**). Copia la cadena y cambia `[YOUR-PASSWORD]` por la contraseña de la base de datos. Si lleva símbolos como `@`, `#` o `/`, cámbialos por su código (`%40`, `%23`, `%2F`) o pon una contraseña sin ellos.
 3. No hace falta crear tablas: se crean solas la primera vez, todas con RLS activado (la API pública de Supabase no puede leer nada).
 
-Usa el pooler de sesiones (puerto 5432), no la conexión directa (sin IPv4 desde Vercel) ni el de transacciones (6543). Con el de transacciones, cuando una conexión encola varias consultas a la vez, el pooler a veces deja alguna sin contestar y la página se queda cargando hasta que Vercel la corta. Cada instancia abre como mucho cuatro conexiones y las suelta a los 20 s sin uso.
+Usa el pooler de transacciones (puerto 6543): ni la conexión directa (sin IPv4 desde Vercel) ni el de sesiones (5432), que admite muy pocos clientes a la vez (15 en el plan pequeño) y se llena con varias instancias de Vercel. El CRM nunca manda a una conexión una consulta mientras tiene otra en marcha: con este pooler, a veces no se contesta.
 
 ## 3. Variables de entorno en Vercel
 
 | Variable | Valor |
 | --- | --- |
-| `SUPABASE_DB_URL` | La cadena del paso 2 (puerto 5432). |
+| `SUPABASE_DB_URL` | La cadena del paso 2 (puerto 6543). |
 | `CRM_DOMINIO` | Tu dominio **sin** `https://`, por ejemplo `crm.tunegocio.com`. Tiene que ser el que usas en el navegador. |
 | `CRM_CIFRADO_CLAVE` | Una cadena larga y aleatoria (mínimo 32 caracteres): `openssl rand -base64 32`. **No la cambies después**: las claves guardadas dejarían de poder leerse. Guárdala en tu gestor de contraseñas. |
 | `CODIGO_ALTA` | Un código de un solo uso para crear la contraseña del panel, por ejemplo 8 caracteres de `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. |

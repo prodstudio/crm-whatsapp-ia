@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVO_CERROJO, conectar, copiaDeDatos, queBaseDeDatos, soloLee } from "./conexion";
-import { ConsultaSinRespuesta, poolReciclable } from "./pool-reciclable";
+import { ConsultaSinRespuesta, limitador, poolReciclable } from "./pool-reciclable";
 import { ErrorCrm, explicarBd } from "./errores";
 
 // Las carpetas de prueba van en la carpeta temporal del sistema: nunca la carpeta `datos` del proyecto.
@@ -179,5 +179,35 @@ describe("pool reciclable (Vercel congela la instancia entre peticiones)", () =>
     expect(soloLee("INSERT INTO x VALUES (1) RETURNING id")).toBe(false);
     expect(soloLee("SELECT * FROM x FOR UPDATE")).toBe(false);
     expect(soloLee("WITH a AS (DELETE FROM x RETURNING *) SELECT * FROM a")).toBe(false);
+  });
+  it("el limitador nunca deja más trabajos a la vez de los que hay y respeta el orden", async () => {
+    const turno = limitador(2);
+    let enMarcha = 0;
+    let maximo = 0;
+    const orden: number[] = [];
+    const trabajo = (i: number) =>
+      turno(async () => {
+        maximo = Math.max(maximo, ++enMarcha);
+        await new Promise((r) => setTimeout(r, 5));
+        orden.push(i);
+        enMarcha--;
+        if (i === 3) throw new Error("falla");
+        return i;
+      });
+    const r = await Promise.allSettled([1, 2, 3, 4, 5, 6].map(trabajo));
+    expect(maximo).toBe(2);
+    expect(r.map((x) => x.status)).toEqual(["fulfilled", "fulfilled", "rejected", "fulfilled", "fulfilled", "fulfilled"]);
+    expect(orden.slice(0, 2).sort()).toEqual([1, 2]);
+  });
+
+  it("el pool reparte los turnos y, al descartarse por una consulta colgada, el nuevo no hereda la cola", async () => {
+    let creados = 0;
+    const pool = poolReciclable(() => ++creados, () => {}, { reposoMs: 0, esperaMs: 40, concurrencia: 1 });
+    const colgada = pool.usar(() => new Promise<number>(() => {}));
+    const detras = pool.usar(async (id) => id, { repetible: true });
+    await expect(colgada).rejects.toBeInstanceOf(ConsultaSinRespuesta);
+    // La que esperaba turno en el pool viejo también se rinde y se repite en el nuevo.
+    expect(await detras).toBe(2);
+    expect(await pool.usar(async (id) => id)).toBe(2);
   });
 });

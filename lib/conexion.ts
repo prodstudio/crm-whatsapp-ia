@@ -4,7 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import postgres from "postgres";
 import { ErrorCrm } from "./errores";
 import { logAviso } from "./log";
-import { ESPERA_MAXIMA_MS, poolReciclable, REPOSO_MAXIMO_MS } from "./pool-reciclable";
+import { ESPERA_MAXIMA_MS, limitador, poolReciclable, REPOSO_MAXIMO_MS } from "./pool-reciclable";
 
 // La conexión con Postgres. Por defecto es un Postgres embebido, PGlite, en la carpeta `datos` del
 // proyecto: no hace falta crear ninguna cuenta. Con SUPABASE_DB_URL en .env, la base de datos de
@@ -55,11 +55,12 @@ function conectarSupabase(url: string): Conexion {
   // 6543), no. Las que no llevan parámetros, como el esquema, van sin preparar.
   const preparadas = !/:6543\//.test(url);
   const opciones = (parametros: unknown[]) => ({ prepare: preparadas && parametros.length > 0 });
+  // En Vercel cada instancia es pequeña y hay muchas: pocas conexiones cada una (el pooler de Supabase
+  // tiene un tope para todas) y se sueltan al quedarse paradas. En un servidor fijo, 5 y siempre abiertas.
+  const conexiones = process.env.VERCEL ? 3 : 5;
   const crear = () => postgres(url, {
     prepare: preparadas,
-    // En Vercel cada instancia es pequeña y hay muchas: pocas conexiones cada una (el pooler de Supabase
-    // tiene un tope para todas) y se sueltan al quedarse paradas. En un servidor fijo, 5 y siempre abiertas.
-    max: process.env.VERCEL ? 3 : 5,
+    max: conexiones,
     // Las conexiones no se cierran al quedarse paradas: abrir una nueva cuesta casi un segundo.
     idle_timeout: process.env.VERCEL ? 20 : 0,
     connect_timeout: 10,
@@ -74,21 +75,32 @@ function conectarSupabase(url: string): Conexion {
     ejecutar: async (texto, parametros = []) =>
       (await s.unsafe(texto, parametros as postgres.ParameterOrJSON<never>[], opciones(parametros))).count,
   });
+  // Dentro de una transacción todo va por una sola conexión: las consultas, de una en una (ver limitador).
+  const enFila = (tx: postgres.TransactionSql): Consultas => {
+    const c = consultas(tx);
+    const turno = limitador(1);
+    return {
+      filas: (texto, parametros) => turno(() => c.filas(texto, parametros)),
+      ejecutar: (texto, parametros) => turno(() => c.ejecutar(texto, parametros)),
+    };
+  };
   // En Vercel la instancia se congela entre peticiones. Mientras tanto el pooler puede cerrar las
   // conexiones sin que el cliente se entere, y la primera consulta al despertar se queda esperando en
   // un socket muerto hasta que Vercel corta la función (300 s). Por eso, tras un rato sin uso, se
   // descartan y se abren otras. Y una consulta sin respuesta en 20 s descarta también las conexiones;
   // si solo lee, se repite una vez. En un servidor fijo no hace falta: el proceso nunca se congela.
+  // Nunca hay más consultas en marcha que conexiones (ver lib/pool-reciclable.ts).
   const pool = poolReciclable(crear, (viejo) => void viejo.end({ timeout: 0 }).catch(() => {}), {
     reposoMs: process.env.VERCEL ? REPOSO_MAXIMO_MS : 0,
     esperaMs: process.env.VERCEL ? ESPERA_MAXIMA_MS : 0,
+    concurrencia: conexiones,
   });
   return {
     filas: <T>(texto: string, parametros?: unknown[]) =>
       pool.usar((s) => consultas(s).filas<T>(texto, parametros), { repetible: soloLee(texto) }),
     ejecutar: (texto, parametros) => pool.usar((s) => consultas(s).ejecutar(texto, parametros)),
     transaccion: (trabajo) =>
-      pool.usar(async (s) => (await s.begin((tx) => trabajo(consultas(tx)))) as Awaited<ReturnType<typeof trabajo>>),
+      pool.usar(async (s) => (await s.begin((tx) => trabajo(enFila(tx)))) as Awaited<ReturnType<typeof trabajo>>),
     cerrar: () => pool.actual().end({ timeout: 5 }),
   };
 }
