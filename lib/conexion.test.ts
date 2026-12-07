@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { ARCHIVO_CERROJO, conectar, copiaDeDatos, poolReciclable, queBaseDeDatos } from "./conexion";
+import { ARCHIVO_CERROJO, conectar, copiaDeDatos, queBaseDeDatos, soloLee } from "./conexion";
+import { ConsultaSinRespuesta, poolReciclable } from "./pool-reciclable";
 import { ErrorCrm, explicarBd } from "./errores";
 
 // Las carpetas de prueba van en la carpeta temporal del sistema: nunca la carpeta `datos` del proyecto.
@@ -120,7 +121,7 @@ describe("pool reciclable (Vercel congela la instancia entre peticiones)", () =>
     let reloj = 0;
     let creados = 0;
     const soltados: number[] = [];
-    const pool = poolReciclable(() => ++creados, reposoMs, () => reloj, (viejo) => soltados.push(viejo));
+    const pool = poolReciclable(() => ++creados, (viejo) => soltados.push(viejo), { reposoMs, ahora: () => reloj });
     return { pool, soltados, avanzar: (ms: number) => (reloj += ms), creados: () => creados };
   }
 
@@ -158,5 +159,25 @@ describe("pool reciclable (Vercel congela la instancia entre peticiones)", () =>
     await expect(p.pool.usar(async () => Promise.reject(new Error("caída")))).rejects.toThrow("caída");
     p.avanzar(6_000);
     expect(await p.pool.usar(async (id) => id)).toBe(2);
+  });
+  it("una consulta sin respuesta suelta las conexiones; la que solo lee se repite con otras", async () => {
+    let creados = 0;
+    const soltados: number[] = [];
+    const pool = poolReciclable(() => ++creados, (v) => soltados.push(v), { reposoMs: 0, esperaMs: 30 });
+    const colgada = (id: number) => (id === 1 ? new Promise<number>(() => {}) : Promise.resolve(id));
+    expect(await pool.usar(colgada, { repetible: true })).toBe(2);
+    expect(soltados).toEqual([1]);
+    const pool2 = poolReciclable(() => ++creados, (v) => soltados.push(v), { reposoMs: 0, esperaMs: 30 });
+    await expect(pool2.usar(() => new Promise<number>(() => {}))).rejects.toBeInstanceOf(ConsultaSinRespuesta);
+    expect(soltados).toEqual([1, 3]);
+    expect(await pool2.usar(async (id) => id)).toBe(4);
+  });
+
+  it("solo se repiten las consultas que leen", () => {
+    expect(soloLee("SELECT valor FROM documentos WHERE nombre = $1")).toBe(true);
+    expect(soloLee("  select 1")).toBe(true);
+    expect(soloLee("INSERT INTO x VALUES (1) RETURNING id")).toBe(false);
+    expect(soloLee("SELECT * FROM x FOR UPDATE")).toBe(false);
+    expect(soloLee("WITH a AS (DELETE FROM x RETURNING *) SELECT * FROM a")).toBe(false);
   });
 });
