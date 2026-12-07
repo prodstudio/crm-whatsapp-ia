@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { ARCHIVO_CERROJO, conectar, copiaDeDatos, queBaseDeDatos } from "./conexion";
+import { ARCHIVO_CERROJO, conectar, copiaDeDatos, poolReciclable, queBaseDeDatos } from "./conexion";
 import { ErrorCrm, explicarBd } from "./errores";
 
 // Las carpetas de prueba van en la carpeta temporal del sistema: nunca la carpeta `datos` del proyecto.
@@ -113,4 +113,50 @@ describe("la copia de los datos", () => {
     expect([copia?.[0], copia?.[1]]).toEqual([0x1f, 0x8b]);
     expect(await copiaDeDatos()).toBeNull();
   }, 60_000);
+});
+
+describe("pool reciclable (Vercel congela la instancia entre peticiones)", () => {
+  function preparar(reposoMs: number) {
+    let reloj = 0;
+    let creados = 0;
+    const soltados: number[] = [];
+    const pool = poolReciclable(() => ++creados, reposoMs, () => reloj, (viejo) => soltados.push(viejo));
+    return { pool, soltados, avanzar: (ms: number) => (reloj += ms), creados: () => creados };
+  }
+
+  it("tras un rato sin uso, la siguiente consulta va por conexiones nuevas y suelta las viejas", async () => {
+    const p = preparar(5_000);
+    expect(await p.pool.usar(async (id) => id)).toBe(1);
+    p.avanzar(4_000);
+    expect(await p.pool.usar(async (id) => id)).toBe(1);
+    p.avanzar(6_000);
+    expect(await p.pool.usar(async (id) => id)).toBe(2);
+    expect(p.soltados).toEqual([1]);
+  });
+
+  it("nunca cambia el pool con una consulta en marcha", async () => {
+    const p = preparar(5_000);
+    let soltar!: () => void;
+    const larga = p.pool.usar((id) => new Promise<number>((r) => (soltar = () => r(id))));
+    p.avanzar(60_000);
+    expect(await p.pool.usar(async (id) => id)).toBe(1);
+    soltar();
+    expect(await larga).toBe(1);
+    expect(p.creados()).toBe(1);
+    expect(p.soltados).toEqual([]);
+  });
+
+  it("con reposo 0 (servidor fijo) no recicla nunca", async () => {
+    const p = preparar(0);
+    p.avanzar(3_600_000);
+    expect(await p.pool.usar(async (id) => id)).toBe(1);
+    expect(p.creados()).toBe(1);
+  });
+
+  it("si la consulta falla, el pool queda libre para reciclarse después", async () => {
+    const p = preparar(5_000);
+    await expect(p.pool.usar(async () => Promise.reject(new Error("caída")))).rejects.toThrow("caída");
+    p.avanzar(6_000);
+    expect(await p.pool.usar(async (id) => id)).toBe(2);
+  });
 });
