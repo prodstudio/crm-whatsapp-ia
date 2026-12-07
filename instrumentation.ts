@@ -4,6 +4,8 @@
 // En modo servidor (CRM_DOMINIO) no hay túnel: escribe el código de alta mientras no haya contraseña
 // del panel y programa las copias diarias de los datos.
 
+import { almacenEnBd } from "./lib/almacen";
+
 type ModuloTunel = typeof import("./lib/tunel");
 type ModuloMeta = typeof import("./lib/meta");
 type Pedir = typeof import("node:http").request;
@@ -90,6 +92,14 @@ function escribirCodigoDeAlta(dominio: string): void {
 export async function register() {
   // Solo en Node, con el patrón de la documentación de Next: los import dinámicos van dentro de esta rama.
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Sin proceso fijo ni disco (Vercel): nada que arrancar. No hay túnel (Meta llama al dominio), ni copias
+    // diarias (las hace Supabase), ni modo prueba por QR, ni un «¿ya estás?» a 127.0.0.1, y el código de alta
+    // es una variable de entorno que ya conoce quien despliega: no se escribe en el registro. El webhook de
+    // Meta se apunta al pulsar «Conectar» en Ajustes → Conexiones, no en cada arranque en frío.
+    if (almacenEnBd()) {
+      if (!process.env.CRM_DOMINIO?.trim()) avisoRojo("Falta CRM_DOMINIO: sin él el panel no abre y Meta no sabe adónde avisar (ver DESPLEGAR-VERCEL.md)");
+      return;
+    }
     const dominio = process.env.CRM_DOMINIO?.trim();
     // Modo servidor, antes de la salida de las pruebas: el servidor de pruebas también escribe el código.
     if (dominio) {

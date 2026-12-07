@@ -14,6 +14,7 @@ import { PLANTILLA_AVISO, PLANTILLA_RETOMAR } from "@/lib/plantillas";
 import { revisarVariables, sePuedeRetomar, textoRenderizado, variablesDePlantilla } from "@/lib/retomar";
 import type { Lead, Mutacion } from "@/lib/tipos";
 import { ErrorWhatsApp, enviarPlantillaConVariables } from "@/lib/whatsapp";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // «Retomar la conversación»: pasadas 24 h desde el último mensaje del cliente, WhatsApp solo deja
 // escribirle con un mensaje aprobado. GET da los mensajes aprobados que tienen sentido para un
@@ -56,6 +57,7 @@ async function plantillasParaRetomar(config: ConfiguracionResuelta): Promise<Pla
 }
 
 export async function GET(request: Request) {
+  await hidratarEntorno();
   if (modoWhatsApp() === "prueba") return error(409, `${NO_DISPONIBLE_EN_PRUEBA}: retomar usa los mensajes aprobados de Meta`);
   const lead = await leerLead(new URL(request.url).searchParams.get("leadId") ?? "");
   const no = sinPermiso(lead);
@@ -65,6 +67,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   if (modoWhatsApp() === "prueba") return error(409, `${NO_DISPONIBLE_EN_PRUEBA}: retomar usa los mensajes aprobados de Meta`);
   const leido = (await request.json().catch(() => null)) as unknown;
   const cuerpo = (typeof leido === "object" && leido !== null && !Array.isArray(leido) ? leido : {}) as Record<string, unknown>;

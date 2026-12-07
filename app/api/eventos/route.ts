@@ -1,4 +1,6 @@
+import { almacenEnBd } from "@/lib/almacen";
 import { escucharServidor, type EventoServidor } from "@/lib/eventos";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // El flujo de eventos del panel (Server-Sent Events): qué ha cambiado, quién acaba de llegar y la hora
 // del servidor. Cada evento se escribe campo a campo: lo que un aviso traiga de más (un teléfono, una
@@ -32,6 +34,11 @@ function serializar(e: EventoServidor): string | null {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  await hidratarEntorno();
+  // Sin proceso fijo (Vercel) este flujo no sirve: los avisos viven en la memoria de la instancia que los
+  // genera y el panel puede estar conectado a otra. 204 hace que el navegador deje de reconectar y el panel
+  // se queda con su sondeo de /api/leads cada 3 s, que ya cubre todo (llegadas incluidas, sin cronómetro en vivo).
+  if (almacenEnBd()) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   const codificador = new TextEncoder();
   let limpiar: () => void = () => {};
 

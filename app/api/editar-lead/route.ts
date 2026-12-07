@@ -3,6 +3,7 @@ import { guardarMutaciones, leerLead } from "@/lib/bd";
 import { configuracionParaPintar } from "@/lib/configuracion-servidor";
 import { log } from "@/lib/log";
 import { revisarCambiosFicha } from "@/lib/negocio";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // El dueño corrige o completa la ficha de un cliente. El asistente lo ve en su siguiente respuesta:
 // el nombre y los datos van en lo que lee de cada cliente. La ficha revisa lo mismo antes de enviarlo.
@@ -14,6 +15,7 @@ function error(status: number, mensaje: string): Response {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = (await request.json().catch(() => null)) as unknown;
   const cuerpo = (typeof leido === "object" && leido !== null && !Array.isArray(leido) ? leido : {}) as Record<string, unknown>;
   const lead = await leerLead(typeof cuerpo.leadId === "string" ? cuerpo.leadId : "");

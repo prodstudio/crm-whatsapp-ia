@@ -9,6 +9,7 @@ import { modoWhatsApp } from "@/lib/modo-prueba";
 import { crearLead, enmascararTelefono, formatoTelefono } from "@/lib/negocio";
 import { censurar } from "@/lib/sistema";
 import { enviarPlantillaConVariables, ErrorWhatsApp } from "@/lib/whatsapp";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Un aviso de ejemplo a tu móvil, como el que te llega cuando te toca a ti. El cliente de la muestra
 // lleva tu propio número: así «Llámale» nunca enseña un número inventado que pueda ser de alguien.
@@ -43,6 +44,7 @@ function puedeEnviar(): boolean {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const cuerpo = (await request.json().catch(() => undefined)) as unknown;
   if (cuerpo === undefined || typeof cuerpo !== "object" || cuerpo === null || Array.isArray(cuerpo)) {
     return errorApi(400, "No se ha entendido la petición");

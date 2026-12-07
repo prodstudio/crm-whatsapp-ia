@@ -3,6 +3,7 @@ import { guardarMutaciones, leerLead } from "@/lib/bd";
 import { buzon } from "@/lib/buzon";
 import { log } from "@/lib/log";
 import { procesarLote } from "@/lib/proceso";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // El dueño coge la conversación desde el panel («Lo llevo yo»). Queda igual que cuando el pase lo
 // hace el asistente: deja de contestarle y se le escribe a mano. No se le avisa por WhatsApp, porque
@@ -17,6 +18,7 @@ function error(status: number, mensaje: string): Response {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = (await request.json().catch(() => null)) as unknown;
   const cuerpo = (typeof leido === "object" && leido !== null && !Array.isArray(leido) ? leido : {}) as Record<string, unknown>;
   const lead = await leerLead(typeof cuerpo.leadId === "string" ? cuerpo.leadId : "");
@@ -26,7 +28,7 @@ export async function POST(request: Request) {
   if (lead.estado !== "persona") {
     await guardarMutaciones([{ t: "estado", leadId: lead.id, estado: "persona", ts: Date.now(), motivo: MOTIVO }]);
     // Después de guardar el estado: si el asistente le estaba contestando, no llega a enviar nada.
-    buzon.tomarControl(lead.telefono, procesarLote);
+    await buzon.tomarControl(lead.telefono, procesarLote);
     log(`Lo llevas tú desde el panel: ${lead.nombre}`);
   }
   return Response.json({ ok: true });

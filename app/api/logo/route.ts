@@ -3,6 +3,7 @@ import { leerConfiguracionGuardada, leerLogo } from "@/lib/bd";
 import { LIMITES, normalizarGuardada } from "@/lib/configuracion";
 import { guardarLogoActivo } from "@/lib/configuracion-servidor";
 import { logError } from "@/lib/log";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // El logo del negocio activo: subirlo o quitarlo, y servirlo. Se sirve solo como imagen (PNG, JPG o
 // WebP), con nosniff y una CSP que no deja ejecutar nada; con su versión en la URL, para siempre.
@@ -58,6 +59,7 @@ function esObjeto(v: unknown): v is Record<string, unknown> {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = await leerJson(request, LIMITES.cuerpoLogoBytes);
   if ("respuesta" in leido) return leido.respuesta;
   const cuerpo = leido.cuerpo;
@@ -77,6 +79,7 @@ function noEsta(): Response {
 }
 
 export async function GET(request: Request) {
+  await hidratarEntorno();
   const parametros = new URL(request.url).searchParams;
   const perfil = parametros.get("perfil") ?? "";
   const version = parametros.get("v");

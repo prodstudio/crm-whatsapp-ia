@@ -2,6 +2,7 @@ import type { ErrorApi } from "@/lib/api-tipos";
 import { huecosLibres } from "@/lib/agenda";
 import { leerLead, leerReservas } from "@/lib/bd";
 import { configuracionActiva } from "@/lib/configuracion-servidor";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Los huecos libres para dar o cambiar una cita a mano: los mismos que puede ofrecer el asistente,
 // con las reglas del horario y en todo el horizonte a la vista. La cita que ya tiene el cliente no
@@ -14,6 +15,7 @@ export const dynamic = "force-dynamic";
 const POR_PAGINA = 40;
 
 export async function GET(request: Request) {
+  await hidratarEntorno();
   const consulta = new URL(request.url).searchParams;
   const lead = await leerLead(consulta.get("leadId") ?? "");
   if (!lead) return Response.json({ ok: false, error: "Ese cliente ya no existe" } satisfies ErrorApi, { status: 404 });

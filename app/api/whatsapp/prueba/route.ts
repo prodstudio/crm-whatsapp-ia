@@ -9,6 +9,7 @@ import { estadoPlantilla } from "@/lib/meta";
 import { enmascararTelefono, normalizarTelefono } from "@/lib/negocio";
 import { censurar } from "@/lib/sistema";
 import { enviarPlantillaConVariables, enviarTexto, ErrorWhatsApp } from "@/lib/whatsapp";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Un WhatsApp de prueba al móvil del dueño. No crea ningún cliente.
 // - Con el botón de WhatsApp en la web (lo normal) no hace falta ningún mensaje aprobado: va un texto
@@ -79,6 +80,7 @@ async function pruebaSinPlantilla(telefono: string, nombre: string, negocio: str
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno({ forzar: true });
   const cuerpo = (await request.json().catch(() => undefined)) as { telefono?: unknown; nombre?: unknown } | null | undefined;
   if (cuerpo === undefined || typeof cuerpo !== "object" || cuerpo === null || Array.isArray(cuerpo)) {
     return errorApi(400, "No se ha entendido la petición");

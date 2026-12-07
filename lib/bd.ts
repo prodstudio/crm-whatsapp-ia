@@ -24,6 +24,7 @@ import type {
   CambiosFicha,
   CambiosProyecto,
   Cierre,
+  Entrante,
   EstadoEntrega,
   EstadoLead,
   EstadoObra,
@@ -146,9 +147,61 @@ const ESQUEMA = [
   "ALTER TABLE ajustes ADD COLUMN IF NOT EXISTS logos jsonb NOT NULL DEFAULT '{}'",
   "ALTER TABLE ajustes ADD COLUMN IF NOT EXISTS ejemplos_de text",
   "ALTER TABLE ajustes ADD COLUMN IF NOT EXISTS instrucciones jsonb NOT NULL DEFAULT '{}'",
+  // Lo que en local vive en archivos (las claves de .env y agente.md) y el buzón de entrada, para el
+  // despliegue sin disco ni proceso fijo (Vercel). Las claves se guardan cifradas (lib/cifrado.ts).
+  // `borrada` es una lápida: «esta clave ya no existe aunque el entorno la traiga» (el código de alta).
+  `CREATE TABLE IF NOT EXISTS claves (
+    nombre text PRIMARY KEY,
+    valor text,
+    borrada boolean NOT NULL DEFAULT false,
+    actualizado_en bigint NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS documentos (
+    nombre text PRIMARY KEY,
+    contenido text NOT NULL,
+    actualizado_en bigint NOT NULL
+  )`,
+  // Los mensajes de WhatsApp que han entrado y aún no se han contestado. `lote` y `reclamado_en`: quién los
+  // está procesando y desde cuándo. `enviado`: ya ha salido la respuesta, no se vuelven a procesar.
+  `CREATE TABLE IF NOT EXISTS entrantes (
+    orden bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    wamid text NOT NULL UNIQUE,
+    telefono text NOT NULL,
+    datos jsonb NOT NULL,
+    recibido_en bigint NOT NULL,
+    lote text,
+    reclamado_en bigint,
+    enviado boolean NOT NULL DEFAULT false
+  )`,
+  "CREATE INDEX IF NOT EXISTS entrantes_por_telefono ON entrantes (telefono, orden)",
+  // Un cerrojo con caducidad (sin sesiones de Postgres, que el pooler de Supabase no conserva).
+  "CREATE TABLE IF NOT EXISTS bloqueos (nombre text PRIMARY KEY, dueno text NOT NULL, hasta bigint NOT NULL)",
+  // «Una persona ha cogido la conversación»: lo que se estaba contestando a ese número se cancela.
+  "CREATE TABLE IF NOT EXISTS control_buzon (telefono text PRIMARY KEY, cancelar_en bigint NOT NULL)",
+  // Los intentos de entrar al panel, por IP: el límite tiene que valer para todas las instancias a la vez.
+  "CREATE TABLE IF NOT EXISTS intentos_login (ip text NOT NULL, ts bigint NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS intentos_login_por_ip ON intentos_login (ip, ts)",
+  "CREATE TABLE IF NOT EXISTS esquema_version (id integer PRIMARY KEY CHECK (id = 1), version text NOT NULL)",
   // Con RLS y sin políticas, la API pública de Supabase no puede leer ni escribir nada: hay
   // teléfonos y conversaciones reales. Solo entra el servidor, con la cadena de conexión.
-  ...["leads", "mensajes", "visitas", "notas", "tareas", "actividad", "proyectos", "mensajes_procesados", "ajustes"].map(
+  ...[
+    "leads",
+    "mensajes",
+    "visitas",
+    "notas",
+    "tareas",
+    "actividad",
+    "proyectos",
+    "mensajes_procesados",
+    "ajustes",
+    "claves",
+    "documentos",
+    "entrantes",
+    "bloqueos",
+    "control_buzon",
+    "intentos_login",
+    "esquema_version",
+  ].map(
     (tabla) => `ALTER TABLE ${tabla} ENABLE ROW LEVEL SECURITY`,
   ),
 ];
@@ -305,13 +358,28 @@ function opcionesPorDefecto(): OpcionesSemilla {
   return { ...OPCIONES_POR_DEFECTO, negocio: process.env.NOMBRE_NEGOCIO || "Estudio de reformas", plantilla };
 }
 
+/** La huella del esquema: si cambia una sola sentencia, cambia, y la base se vuelve a preparar. */
+export const VERSION_ESQUEMA = createHash("sha1").update(ESQUEMA.join("\n")).digest("hex").slice(0, 12);
+
 async function preparar(): Promise<Conexion> {
   const bd = await conectar();
+  // Con Supabase cada sentencia es un viaje por internet y cada arranque en frío en Vercel sería
+  // ~50 viajes: si la base ya está al día, no se toca. Sin la tabla (primera vez) falla y sigue.
+  try {
+    const hay = await bd.filas<{ version: string }>("SELECT version FROM esquema_version WHERE id = 1");
+    if (hay[0]?.version === VERSION_ESQUEMA) return bd;
+  } catch {
+    // Primera vez, o una base de antes de esta versión: se prepara entera.
+  }
   let sembrada = false;
   try {
     await bd.transaccion(async (c) => {
       await c.filas("SELECT pg_advisory_xact_lock($1)", [LLAVE_ESQUEMA]);
       for (const sentencia of ESQUEMA) await c.ejecutar(sentencia);
+      await c.ejecutar(
+        "INSERT INTO esquema_version (id, version) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version",
+        [VERSION_ESQUEMA],
+      );
       // La primera vez no hay nada guardado: se crean los ejemplos. Después, nunca más al arrancar.
       if (await c.ejecutar("INSERT INTO ajustes (id, leads_prueba) VALUES (1, true) ON CONFLICT DO NOTHING")) {
         const o = opcionesPorDefecto();
@@ -1190,6 +1258,155 @@ export async function actualizarEntregas(cambios: CambioEntrega[]): Promise<numb
 }
 
 /** Devuelve false si ese mensaje de Meta ya se había recibido antes. */
+// ---- Lo que en local vive en archivos y en memoria, para el despliegue sin disco (Vercel) ----
+
+export interface FilaClave {
+  nombre: string;
+  /** Cifrado (lib/cifrado.ts). null si es una lápida. */
+  valor: string | null;
+  borrada: boolean;
+}
+
+export async function leerClavesGuardadas(): Promise<FilaClave[]> {
+  return filas<FilaClave>("SELECT nombre, valor, borrada FROM claves");
+}
+
+export async function guardarClaveGuardada(nombre: string, valorCifrado: string): Promise<void> {
+  await ejecutar(
+    `INSERT INTO claves (nombre, valor, borrada, actualizado_en) VALUES ($1, $2, false, $3)
+     ON CONFLICT (nombre) DO UPDATE SET valor = EXCLUDED.valor, borrada = false, actualizado_en = EXCLUDED.actualizado_en`,
+    [nombre, valorCifrado, Date.now()],
+  );
+}
+
+/** Con lápida: la clave deja de valer aunque el entorno del servidor también la traiga. */
+export async function borrarClaveGuardada(nombre: string): Promise<void> {
+  await ejecutar(
+    `INSERT INTO claves (nombre, valor, borrada, actualizado_en) VALUES ($1, NULL, true, $2)
+     ON CONFLICT (nombre) DO UPDATE SET valor = NULL, borrada = true, actualizado_en = EXCLUDED.actualizado_en`,
+    [nombre, Date.now()],
+  );
+}
+
+export async function leerDocumento(nombre: string): Promise<{ contenido: string; actualizadoEn: number } | null> {
+  const f = await filas<{ contenido: string; actualizado_en: number }>("SELECT contenido, actualizado_en FROM documentos WHERE nombre = $1", [nombre]);
+  return f[0] ? { contenido: f[0].contenido, actualizadoEn: f[0].actualizado_en } : null;
+}
+
+export async function guardarDocumento(nombre: string, contenido: string): Promise<void> {
+  await ejecutar(
+    `INSERT INTO documentos (nombre, contenido, actualizado_en) VALUES ($1, $2, $3)
+     ON CONFLICT (nombre) DO UPDATE SET contenido = EXCLUDED.contenido, actualizado_en = EXCLUDED.actualizado_en`,
+    [nombre, contenido, Date.now()],
+  );
+}
+
+// El buzón de entrada (lib/buzon-bd.ts): cada mensaje de WhatsApp que entra se apunta aquí antes de contestar 200.
+
+/** Apunta un mensaje que acaba de entrar y devuelve su orden. */
+export async function apuntarEntrante(e: Entrante): Promise<number> {
+  const f = await filas<{ orden: number }>(
+    "INSERT INTO entrantes (wamid, telefono, datos, recibido_en) VALUES ($1, $2, $3, $4) ON CONFLICT (wamid) DO NOTHING RETURNING orden",
+    [e.wamid, e.telefono, JSON.stringify(e), e.recibidoEn ?? Date.now()],
+  );
+  return f.length ? Number(f[0].orden) : -1;
+}
+
+/** El último mensaje de ese número que nadie ha cogido todavía (0 si no hay). */
+export async function ultimoEntrantePendiente(telefono: string): Promise<number> {
+  const f = await filas<{ orden: number | null }>("SELECT max(orden) AS orden FROM entrantes WHERE telefono = $1 AND lote IS NULL", [telefono]);
+  return Number(f[0]?.orden ?? 0);
+}
+
+/**
+ * Coge para un lote todo lo pendiente de ese número, en orden. Lo que otro proceso cogió hace más de
+ * `caducaMs` sin llegar a enviar se vuelve a coger (se murió a medias); lo que ya envió, nunca.
+ */
+export async function cogerEntrantes(telefono: string, lote: string, caducaMs: number): Promise<Entrante[]> {
+  const ahora = Date.now();
+  const f = await filas<{ datos: Entrante; orden: number }>(
+    `UPDATE entrantes SET lote = $2, reclamado_en = $3
+     WHERE telefono = $1 AND NOT enviado AND (lote IS NULL OR reclamado_en < $4)
+     RETURNING datos, orden`,
+    [telefono, lote, ahora, ahora - caducaMs],
+  );
+  return f.sort((a, b) => Number(a.orden) - Number(b.orden)).map((x) => x.datos);
+}
+
+/** ¿Ha entrado algo nuevo de ese número, o lo ha cogido una persona, desde que empezó este lote? */
+export async function hayNovedadDe(telefono: string, desde: number): Promise<boolean> {
+  const f = await filas<{ n: number }>(
+    `SELECT (SELECT count(*) FROM entrantes WHERE telefono = $1 AND lote IS NULL)
+          + (SELECT count(*) FROM control_buzon WHERE telefono = $1 AND cancelar_en >= $2) AS n`,
+    [telefono, desde],
+  );
+  return Number(f[0]?.n ?? 0) > 0;
+}
+
+/** Devuelve el lote al buzón (lo cogerá el siguiente) en vez de contestarlo. */
+export async function soltarLote(lote: string): Promise<void> {
+  await ejecutar("UPDATE entrantes SET lote = NULL, reclamado_en = NULL WHERE lote = $1 AND NOT enviado", [lote]);
+}
+
+/** Desde aquí ya ha salido la respuesta: no se vuelve a procesar. */
+export async function marcarEnviado(lote: string): Promise<void> {
+  await ejecutar("UPDATE entrantes SET enviado = true WHERE lote = $1", [lote]);
+}
+
+export async function terminarLote(lote: string): Promise<void> {
+  await ejecutar("DELETE FROM entrantes WHERE lote = $1", [lote]);
+}
+
+export async function pedirCancelar(telefono: string): Promise<void> {
+  await ejecutar(
+    "INSERT INTO control_buzon (telefono, cancelar_en) VALUES ($1, $2) ON CONFLICT (telefono) DO UPDATE SET cancelar_en = EXCLUDED.cancelar_en",
+    [telefono, Date.now()],
+  );
+}
+
+export async function olvidarEntrantes(telefono: string): Promise<void> {
+  await ejecutar("DELETE FROM entrantes WHERE telefono = $1", [telefono]);
+  await ejecutar("DELETE FROM control_buzon WHERE telefono = $1", [telefono]);
+}
+
+export async function vaciarEntrantes(): Promise<void> {
+  await ejecutar("DELETE FROM entrantes");
+  await ejecutar("DELETE FROM control_buzon");
+}
+
+/** Un cerrojo con caducidad. true si lo has cogido (estaba libre o había caducado). */
+export async function tomarBloqueo(nombre: string, dueno: string, duracionMs: number): Promise<boolean> {
+  const ahora = Date.now();
+  return (
+    (await ejecutar(
+      `INSERT INTO bloqueos (nombre, dueno, hasta) VALUES ($1, $2, $3)
+       ON CONFLICT (nombre) DO UPDATE SET dueno = EXCLUDED.dueno, hasta = EXCLUDED.hasta
+       WHERE bloqueos.hasta < $4 OR bloqueos.dueno = EXCLUDED.dueno`,
+      [nombre, dueno, ahora + duracionMs, ahora],
+    )) > 0
+  );
+}
+
+export async function soltarBloqueo(nombre: string, dueno: string): Promise<void> {
+  await ejecutar("DELETE FROM bloqueos WHERE nombre = $1 AND dueno = $2", [nombre, dueno]);
+}
+
+/** Apunta un intento de entrar: true si cabe (como mucho `maximo` por IP en la ventana), false si ya no. */
+export async function apuntarIntentoLogin(ip: string, ahora: number, maximo: number, ventanaMs: number): Promise<boolean> {
+  const desde = ahora - ventanaMs;
+  await ejecutar("DELETE FROM intentos_login WHERE ts <= $1", [desde]);
+  return (
+    (await ejecutar(
+      "INSERT INTO intentos_login (ip, ts) SELECT $1, $2 WHERE (SELECT count(*) FROM intentos_login WHERE ip = $1 AND ts > $3) < $4",
+      [ip, ahora, desde, maximo],
+    )) > 0
+  );
+}
+
+export async function olvidarIntentosLogin(ip: string): Promise<void> {
+  await ejecutar("DELETE FROM intentos_login WHERE ip = $1", [ip]);
+}
+
 export async function registrarMensaje(wamid: string): Promise<boolean> {
   return (await ejecutar("INSERT INTO mensajes_procesados (wamid) VALUES ($1) ON CONFLICT DO NOTHING", [wamid])) > 0;
 }

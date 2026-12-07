@@ -1,12 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { decidirAcceso } from "@/lib/acceso";
+import { hidratarEntorno } from "@/lib/entorno";
+import { NOMBRES_DE_SESION } from "@/lib/nombres-claves";
 import { verificarCookie } from "@/lib/sesion";
 
 // Solo traduce la petición y el entorno para lib/acceso.ts, donde está toda la decisión, y su
 // respuesta para Next. Sin config.matcher: un matcher que se salta rutas les quita la protección.
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const dominio = process.env.CRM_DOMINIO?.trim().toLowerCase() || undefined;
+  const cookie = dominio ? (request.cookies.get("crm_sesion")?.value ?? null) : null;
+  // En Vercel la contraseña y el secreto de la sesión están en la base de datos, y este archivo se ejecuta
+  // aparte de las rutas: aquí se leen solo esos dos (con caché), y solo si hay una cookie que comprobar.
+  if (cookie && !request.nextUrl.pathname.startsWith("/_next/")) await hidratarEntorno({ solo: NOMBRES_DE_SESION });
   const decision = decidirAcceso(
     {
       ruta: request.nextUrl.pathname,
@@ -18,7 +24,7 @@ export function proxy(request: NextRequest) {
       origen: request.headers.get("origin"),
       tipo: request.headers.get("content-type"),
       // En local no se lee nunca la sesión (I21).
-      cookie: dominio ? (request.cookies.get("crm_sesion")?.value ?? null) : null,
+      cookie,
     },
     { dominio, sesionValida: (cookie) => verificarCookie(cookie, Date.now()) },
   );

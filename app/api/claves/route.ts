@@ -6,6 +6,7 @@ import { configuracionActiva } from "@/lib/configuracion-servidor";
 import { ErrorCrm, explicar, type CodigoError, type ErrorExplicado } from "@/lib/errores";
 import { appDelToken, caducidad, comprobarSecreto } from "@/lib/meta";
 import { abrirTunel } from "@/lib/tunel";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Las claves que se pegan en la app, una a una: cada campo se guarda en cuanto se pega, con lo que se
 // puede comprobar de él solo. Nunca se devuelve un valor: solo cómo termina. El cuerpo de la petición
@@ -198,10 +199,12 @@ async function claveVoz(nombre: NombreClave, valor: string): Promise<Respuesta> 
 }
 
 export async function GET() {
+  await hidratarEntorno({ forzar: true });
   return Response.json({ claves: clavesGuardadas() });
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno({ forzar: true });
   const cuerpo = (await request.json().catch(() => null)) as { nombre?: unknown; valor?: unknown } | null;
   const nombre = cuerpo?.nombre;
   if (typeof nombre !== "string" || !(CLAVES_DESDE_EL_PANEL as readonly string[]).includes(nombre)) {

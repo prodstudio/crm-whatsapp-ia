@@ -1,6 +1,7 @@
 import { editarProyecto, leerLead } from "@/lib/bd";
 import { log } from "@/lib/log";
 import { revisarCambioProyecto } from "@/lib/negocio";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // El equipo cambia la fase, el avance o el cliente de una obra desde el panel.
 
@@ -9,6 +10,7 @@ function error(mensaje: string, status: number) {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const cuerpo = await request.json().catch(() => null);
   const id = typeof cuerpo?.id === "string" ? cuerpo.id : "";
 

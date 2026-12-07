@@ -82,7 +82,7 @@ function peticion(f: Fila, conCookie: boolean): NextRequest {
 }
 
 async function resultadoDeProxy(f: Fila, conCookie: boolean): Promise<Esperado> {
-  const res = proxy(peticion(f, conCookie));
+  const res = await proxy(peticion(f, conCookie));
   if (res.headers.get("x-middleware-next") === "1") return "pasa";
   return [res.status, await res.text()];
 }
@@ -335,9 +335,9 @@ describe("proxy.ts en modo servidor (el adaptador)", () => {
   const peticionServidor = (ruta: string, cabeceras: Record<string, string> = {}) =>
     new NextRequest(`http://crm.prueba.test${ruta}`, { headers: { host: "crm.prueba.test", ...cabeceras } });
 
-  it("la redirección va con una URL completa del mismo origen (Next la vuelve relativa al enviarla) y sin caché", () => {
+  it("la redirección va con una URL completa del mismo origen (Next la vuelve relativa al enviarla) y sin caché", async () => {
     vi.stubEnv("CRM_DOMINIO", " CRM.prueba.test ");
-    const res = proxy(peticionServidor("/panel?cliente=x"));
+    const res = await proxy(peticionServidor("/panel?cliente=x"));
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("http://crm.prueba.test/entrar?volver=%2Fpanel%3Fcliente%3Dx");
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -345,15 +345,15 @@ describe("proxy.ts en modo servidor (el adaptador)", () => {
 
   it("el 401 va en JSON y sin caché", async () => {
     vi.stubEnv("CRM_DOMINIO", "crm.prueba.test");
-    const res = proxy(peticionServidor("/api/leads", { cookie: "crm_sesion=basura" }));
+    const res = await proxy(peticionServidor("/api/leads", { cookie: "crm_sesion=basura" }));
     expect(res.status).toBe(401);
     expect(res.headers.get("content-type")).toContain("application/json");
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.text()).toBe(JSON_SIN_SESION);
   });
 
-  it("lo público pasa", () => {
+  it("lo público pasa", async () => {
     vi.stubEnv("CRM_DOMINIO", "crm.prueba.test");
-    expect(proxy(peticionServidor("/")).headers.get("x-middleware-next")).toBe("1");
+    expect((await proxy(peticionServidor("/"))).headers.get("x-middleware-next")).toBe("1");
   });
 });

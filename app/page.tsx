@@ -10,6 +10,7 @@ import { enlaceWhatsApp, firmaDePortada, mensajeWeb, textosDeEntrada } from "@/l
 import { configuracionParaPintar } from "@/lib/configuracion-servidor";
 import { cifrasDeLaWeb } from "@/lib/numero-web";
 import { PAISES } from "@/lib/regional";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // La portada del negocio: aquí su cliente le escribe por WhatsApp con el botón (lo normal) o rellena el
 // formulario y recibe un WhatsApp en segundos. Todo sale de la configuración (marca, textos, entrada y
@@ -17,12 +18,14 @@ import { PAISES } from "@/lib/regional";
 
 export async function generateMetadata(): Promise<Metadata> {
   await connection();
+  await hidratarEntorno();
   const c = await configuracionParaPintar();
   return { description: textosDeEntrada(c).descripcion };
 }
 
 export default async function Inicio() {
   await connection();
+  await hidratarEntorno();
   const c = await configuracionParaPintar();
   const { hero, formulario } = c.portada;
   const { zona: etiquetaZona, ...textos } = formulario;

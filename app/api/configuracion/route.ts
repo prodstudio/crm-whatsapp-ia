@@ -14,6 +14,7 @@ import {
 import { datosConfiguracion, entorno, guardarCambios, restablecer } from "@/lib/configuracion-servidor";
 import { logError } from "@/lib/log";
 import { PRESETS, resolver } from "@/lib/presets";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // La configuración del negocio: leerla entera para Ajustes, guardar un cambio, volver a la de partida
 // y comprobar un archivo de negocio sin guardar nada.
@@ -69,6 +70,7 @@ function esObjeto(v: unknown): v is Record<string, unknown> {
 }
 
 export async function GET() {
+  await hidratarEntorno();
   try {
     return Response.json(await datosConfiguracion());
   } catch (e) {
@@ -137,6 +139,7 @@ async function comprobar(archivo: unknown): Promise<Response> {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const leido = await leerJson(request, LIMITES.cuerpoConfigBytes);
   if ("respuesta" in leido) return leido.respuesta;
   const cuerpo = leido.cuerpo;

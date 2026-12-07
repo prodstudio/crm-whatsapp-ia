@@ -9,6 +9,7 @@ import { cifrasDeLaWeb } from "@/lib/numero-web";
 import { leerPerfil } from "@/lib/perfil";
 import { estadoPuesta } from "@/lib/sistema";
 import { modoServidor } from "@/lib/tunel";
+import { hidratarEntorno } from "@/lib/entorno";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,7 @@ async function ejemplosDe(): Promise<string | null> {
 }
 
 export async function GET(request: Request) {
+  await hidratarEntorno({ forzar: true });
   // La portada lo mira cada 3 s: solo la firma, de la caché, sin contar clientes. Con el botón de
   // WhatsApp, la firma de la portada cuenta también el número conectado (firmaDePortada).
   if (new URL(request.url).searchParams.get("solo") === "firma") {

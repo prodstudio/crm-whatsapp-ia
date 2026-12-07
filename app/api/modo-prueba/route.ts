@@ -7,6 +7,7 @@ import { activarModoPrueba, borrarModoPrueba, guardarPermitidos, leerModoPrueba 
 import { consultarPuente, desvincularPuente, estadoInstalacion, prepararModoPrueba } from "@/lib/modo-prueba-puente";
 import { enmascararVinculado, estaPermitido, revisarPermitidos, type EstadoModoPrueba } from "@/lib/modo-prueba-reglas";
 import { modoServidor } from "@/lib/tunel";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // El «modo prueba» (WhatsApp vinculado con un QR, no la vía oficial): elegirlo, prepararlo, la lista
 // de números permitidos, desvincular y volver a la vía oficial. Solo en local: en modo servidor no
@@ -51,12 +52,14 @@ async function estado(): Promise<EstadoModoPrueba> {
 }
 
 export async function GET(request: Request) {
+  await hidratarEntorno();
   const negado = negar(request);
   if (negado) return negado;
   return Response.json(await estado());
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const negado = negar(request);
   if (negado) return negado;
   const cuerpo = (await request.json().catch(() => undefined)) as { accion?: unknown; acepto?: unknown; numeros?: unknown } | null | undefined;

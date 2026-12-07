@@ -6,6 +6,7 @@ import { crearPlantilla, estadoPlantilla, listarPlantillas, plantillasAprobadas 
 import { modoWhatsApp } from "@/lib/modo-prueba";
 import { NO_DISPONIBLE_EN_PRUEBA } from "@/lib/modo-prueba-reglas";
 import { plantillasDeLaApp, type PlantillaApp } from "@/lib/plantillas";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // Los mensajes aprobados que necesita la app: cómo están en Meta y, si no existen, crearlos.
 
@@ -43,6 +44,7 @@ function noSePuede(): Response {
 }
 
 export async function GET(request: Request) {
+  await hidratarEntorno({ forzar: true });
   if (new URL(request.url).searchParams.get("aprobadas") === "1") return Response.json({ aprobadas: await plantillasAprobadas() });
   let app: PlantillaApp[];
   try {
@@ -54,6 +56,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno({ forzar: true });
   if (modoWhatsApp() === "prueba") return errorApi(409, `${NO_DISPONIBLE_EN_PRUEBA}: los mensajes aprobados son de WhatsApp oficial`);
   const cuerpo = (await request.json().catch(() => null)) as { crear?: unknown } | null;
   let app: PlantillaApp[];

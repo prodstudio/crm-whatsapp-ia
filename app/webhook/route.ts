@@ -10,8 +10,12 @@ import { unificarTelefono } from "@/lib/negocio";
 import { procesarLote } from "@/lib/proceso";
 import type { CambioEntrega, Entrante, EstadoEntrega, ReferidoMeta } from "@/lib/tipos";
 import { proveedorTranscripcion, transcribir } from "@/lib/transcripcion";
+import { hidratarEntorno } from "@/lib/entorno";
 
 // La única ruta accesible desde fuera. Contesta 200 al momento y el mensaje se procesa en segundo plano.
+// En Vercel, ese «segundo plano» es `after()` (lib/buzon-bd.ts): la función sigue viva hasta que acaba de
+// contestar, y como mucho este tiempo (pensar la respuesta, transcribir un audio y esperar el turno).
+export const maxDuration = 300;
 
 const ETIQUETAS: Record<string, string> = {
   audio: "(audio)",
@@ -90,6 +94,9 @@ function firmaValida(cuerpo: string, firma: string | null, prueba: boolean): boo
 }
 
 export async function GET(request: Request) {
+  // Meta verifica el webhook mientras «Conectar» aún está guardando el token de verificación en otra
+  // instancia: aquí siempre se lee lo último de la base de datos.
+  await hidratarEntorno({ forzar: true });
   const url = new URL(request.url);
   const correcto =
     url.searchParams.get("hub.mode") === "subscribe" &&
@@ -100,9 +107,16 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  await hidratarEntorno();
   const cuerpo = await request.text();
   const prueba = modoWhatsApp() === "prueba";
-  if (!firmaValida(cuerpo, request.headers.get("x-hub-signature-256"), prueba)) {
+  let firmado = firmaValida(cuerpo, request.headers.get("x-hub-signature-256"), prueba);
+  if (!firmado) {
+    // La clave secreta puede haberse cambiado hace un momento en otra instancia: se relee y se prueba otra vez.
+    await hidratarEntorno({ forzar: true });
+    firmado = firmaValida(cuerpo, request.headers.get("x-hub-signature-256"), prueba);
+  }
+  if (!firmado) {
     registrarWebhook("rechazado");
     logAviso("Webhook rechazado: la firma no coincide (revisa la clave secreta de la app en Ajustes → Conexiones)");
     return new Response("Firma no válida", { status: 401 });
