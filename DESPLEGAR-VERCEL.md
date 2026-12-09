@@ -34,7 +34,7 @@ Usa el pooler de transacciones (puerto 6543): ni la conexión directa (sin IPv4 
 | `CRM_CIFRADO_CLAVE` | Una cadena larga y aleatoria (mínimo 32 caracteres): `openssl rand -base64 32`. **No la cambies después**: las claves guardadas dejarían de poder leerse. Guárdala en tu gestor de contraseñas. |
 | `CODIGO_ALTA` | Un código de un solo uso para crear la contraseña del panel, por ejemplo 8 caracteres de `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. |
 
-Opcionales: `MODELO`, `NOMBRE_NEGOCIO`, `TELEFONO_COMERCIAL`. **No pongas** `PUERTO`, `NGROK_*`, `CRM_URL_PUBLICA` ni `BD_LOCAL`.
+Opcionales: `MODELO`, `NOMBRE_NEGOCIO`, `TELEFONO_COMERCIAL`. Con `CRM_WEB_OCULTA=1`, la portada y el formulario también piden la contraseña del panel (para cuando la web aún no se ha publicado); el webhook sigue abierto para Meta. Para publicarla, quita la variable y vuelve a desplegar. **No pongas** `PUERTO`, `NGROK_*`, `CRM_URL_PUBLICA` ni `BD_LOCAL`.
 
 Las claves de Claude y de Meta **no** son variables: se pegan en el CRM (paso 6) y quedan cifradas en Supabase.
 

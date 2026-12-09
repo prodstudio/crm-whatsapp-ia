@@ -26,7 +26,12 @@ export async function proxy(request: NextRequest) {
       // En local no se lee nunca la sesión (I21).
       cookie,
     },
-    { dominio, sesionValida: (cookie) => verificarCookie(cookie, Date.now()) },
+    {
+      dominio,
+      sesionValida: (cookie) => verificarCookie(cookie, Date.now()),
+      // La web del negocio aún sin publicar: la portada y el formulario también piden la contraseña.
+      webOculta: process.env.CRM_WEB_OCULTA === "1",
+    },
   );
   if (decision.tipo === "pasa") return NextResponse.next();
   if (decision.tipo === "redirige") {
