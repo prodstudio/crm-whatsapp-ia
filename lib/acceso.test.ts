@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { proxy } from "../proxy";
-import { decidirAcceso, destinoSeguro, RUTAS_PUBLICAS_SERVIDOR, type DecisionAcceso, type PeticionAcceso } from "./acceso";
+import { decidirAcceso, destinoSeguro, RUTAS_DE_LA_WEB, RUTAS_PUBLICAS_SERVIDOR, type DecisionAcceso, type PeticionAcceso } from "./acceso";
 
 // El enrutado de proxy.ts en modo local, congelado en una tabla antes de que el modo servidor lo
 // toque (I9). Cada fila es una petición y lo que tiene que pasar con ella: «pasa» o el estado y el
@@ -281,6 +281,27 @@ describe("modo servidor: con sesión", () => {
   it("una sesión que no devuelve exactamente true no vale", () => {
     const rara = (() => "si") as unknown as (c: string | null) => boolean;
     expect(decidirAcceso(pet({ ruta: "/api/leads" }), { dominio: DOMINIO, sesionValida: rara })).toEqual(RESPUESTA_401);
+  });
+});
+
+describe("modo servidor: web oculta (CRM_WEB_OCULTA=1)", () => {
+  const oculta = (p: PeticionAcceso, sesion = false) =>
+    decidirAcceso(p, { dominio: DOMINIO, sesionValida: () => sesion, webOculta: true });
+  it("la portada va a entrar y el formulario da 401 sin sesión", () => {
+    expect(oculta(pet({ ruta: "/" }))).toEqual({ tipo: "redirige", a: "/entrar?volver=%2F" });
+    expect(oculta(escritura({ ruta: "/lead" }))).toEqual(RESPUESTA_401);
+  });
+  it("con sesión, la portada y el formulario pasan", () => {
+    expect(oculta(pet({ ruta: "/" }), true)).toEqual({ tipo: "pasa" });
+    expect(oculta(escritura({ ruta: "/lead" }), true)).toEqual({ tipo: "pasa" });
+  });
+  it("el webhook, entrar y lo que necesita la página de entrar siguen abiertos", () => {
+    for (const ruta of ["/webhook", "/entrar", "/api/logo", "/icono.svg", "/_next/static/x.js"]) expect(oculta(pet({ ruta }))).toEqual({ tipo: "pasa" });
+    expect(oculta(escritura({ ruta: "/api/sesion" }))).toEqual({ tipo: "pasa" });
+  });
+  it("sin la opción, la web sigue pública; las rutas de la web están en la lista pública", () => {
+    expect(decidirAcceso(pet({ ruta: "/" }), { dominio: DOMINIO })).toEqual({ tipo: "pasa" });
+    for (const r of RUTAS_DE_LA_WEB) expect(RUTAS_PUBLICAS_SERVIDOR).toContain(r);
   });
 });
 

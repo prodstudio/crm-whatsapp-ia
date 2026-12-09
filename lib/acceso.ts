@@ -87,11 +87,19 @@ export const RUTAS_PUBLICAS_SERVIDOR: readonly string[] = [
   "POST /api/sesion",
 ];
 
+/**
+ * La web del negocio: la portada y su formulario. Con CRM_WEB_OCULTA=1 (antes de publicarla) también
+ * piden la contraseña del panel; el webhook sigue abierto para Meta.
+ */
+export const RUTAS_DE_LA_WEB: readonly string[] = ["GET /", "POST /lead"];
+
 interface ReglaPublica {
   metodo: string;
   ruta: string;
   prefijo: boolean;
   parametro: [string, string] | null;
+  /** Es de la web del negocio (RUTAS_DE_LA_WEB). */
+  web: boolean;
 }
 
 /** Las reglas salen de la lista de arriba, nunca de una segunda copia. */
@@ -100,11 +108,12 @@ const REGLAS_PUBLICAS: readonly ReglaPublica[] = RUTAS_PUBLICAS_SERVIDOR.map((en
   const [ruta, consulta] = resto.split("?");
   const prefijo = ruta.endsWith("/*");
   const par = consulta ? consulta.split("=") : null;
-  return { metodo, ruta: prefijo ? ruta.slice(0, -1) : ruta, prefijo, parametro: par ? [par[0], par[1] ?? ""] : null };
+  return { metodo, ruta: prefijo ? ruta.slice(0, -1) : ruta, prefijo, parametro: par ? [par[0], par[1] ?? ""] : null, web: RUTAS_DE_LA_WEB.includes(entrada) };
 });
 
-function esPublica(metodo: string, ruta: string, consulta: string): boolean {
+function esPublica(metodo: string, ruta: string, consulta: string, webOculta: boolean): boolean {
   return REGLAS_PUBLICAS.some((r) => {
+    if (webOculta && r.web) return false;
     const metodoVale = r.metodo === "*" || r.metodo === metodo || (r.metodo === "GET" && metodo === "HEAD");
     if (!metodoVale) return false;
     if (r.prefijo ? !ruta.startsWith(r.ruta) : ruta !== r.ruta) return false;
@@ -114,7 +123,12 @@ function esPublica(metodo: string, ruta: string, consulta: string): boolean {
 
 const SIN_SESION = JSON.stringify({ ok: false, error: "Tienes que entrar con tu contraseña", codigo: "sesion" });
 
-function decidirServidor(p: PeticionAcceso, dominio: string, sesionValida?: (cookie: string | null) => boolean): DecisionAcceso {
+function decidirServidor(
+  p: PeticionAcceso,
+  dominio: string,
+  sesionValida: ((cookie: string | null) => boolean) | undefined,
+  webOculta: boolean,
+): DecisionAcceso {
   // 1. El webhook, desde donde sea: la ruta mira la firma de Meta.
   if (PUBLICAS.has(p.ruta)) return PASA;
 
@@ -133,7 +147,7 @@ function decidirServidor(p: PeticionAcceso, dominio: string, sesionValida?: (coo
   }
 
   // 5. Lo público no mira la sesión.
-  if (esPublica(p.metodo, p.ruta, p.consulta)) return PASA;
+  if (esPublica(p.metodo, p.ruta, p.consulta, webOculta)) return PASA;
 
   // 6. Con sesión, todo lo demás.
   if (sesionValida?.(p.cookie) === true) return PASA;
@@ -145,10 +159,13 @@ function decidirServidor(p: PeticionAcceso, dominio: string, sesionValida?: (coo
   return { tipo: "respuesta", status: 401, cuerpo: SIN_SESION, json: true };
 }
 
-export function decidirAcceso(p: PeticionAcceso, e: { dominio?: string; sesionValida?: (cookie: string | null) => boolean }): DecisionAcceso {
+export function decidirAcceso(
+  p: PeticionAcceso,
+  e: { dominio?: string; sesionValida?: (cookie: string | null) => boolean; webOculta?: boolean },
+): DecisionAcceso {
   const dominio = e.dominio?.trim().toLowerCase();
   if (!dominio) return decidirLocal(p);
-  return decidirServidor(p, dominio, e.sesionValida);
+  return decidirServidor(p, dominio, e.sesionValida, e.webOculta === true);
 }
 
 const LARGO_MAXIMO_VOLVER = 512;
