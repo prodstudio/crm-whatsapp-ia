@@ -63,6 +63,8 @@ Es el método oficial del vídeo de AILINK («Método oficial WhatsApp»), con u
 5. **Publica la app** en Meta (con la URL de tu política de privacidad). Sin eso, Meta no manda ni un mensaje.
 6. Añade tu móvil como destinatario del número de prueba y escribe «hola».
 
+**Si tu cuenta de WhatsApp ya tiene otros números** (por ejemplo, uno de campañas), lo más limpio es poner el del CRM en una cuenta de WhatsApp aparte y dar al usuario del sistema acceso solo a esa. Aun así, el CRM solo atiende el número que eliges al conectar: los mensajes que lleguen a los demás números de la cuenta no se guardan ni se contestan.
+
 Para un cliente real: número propio verificado, PIN, método de pago y verificación del negocio, como explica el vídeo.
 
 ## 7. Cuánto cuesta

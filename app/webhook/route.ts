@@ -11,6 +11,7 @@ import { procesarLote } from "@/lib/proceso";
 import type { CambioEntrega, Entrante, EstadoEntrega, ReferidoMeta } from "@/lib/tipos";
 import { proveedorTranscripcion, transcribir } from "@/lib/transcripcion";
 import { hidratarEntorno } from "@/lib/entorno";
+import { esDeMiNumero } from "@/lib/numero-propio";
 
 // La única ruta accesible desde fuera. Contesta 200 al momento y el mensaje se procesa en segundo plano.
 // En Vercel, ese «segundo plano» es `after()` (lib/buzon-bd.ts): la función sigue viva hasta que acaba de
@@ -46,6 +47,8 @@ interface EstadoMeta {
 }
 
 interface ValorMeta {
+  /** A qué número de la cuenta llegó el aviso. */
+  metadata?: { phone_number_id?: string };
   messages?: MensajeMeta[];
   contacts?: { wa_id: string; profile?: { name?: string } }[];
   statuses?: EstadoMeta[];
@@ -130,7 +133,10 @@ export async function POST(request: Request) {
   }
 
   const recibidoEn = Date.now();
-  const valores = (datos.entry ?? []).flatMap((entrada) => (entrada?.changes ?? []).map((cambio) => cambio?.value));
+  // Solo los avisos del número del CRM: los de otros números de la misma cuenta (campañas…) no se tocan.
+  const valores = (datos.entry ?? [])
+    .flatMap((entrada) => (entrada?.changes ?? []).map((cambio) => cambio?.value))
+    .filter((v) => esDeMiNumero(v?.metadata?.phone_number_id, prueba ? undefined : process.env.WHATSAPP_PHONE_NUMBER_ID));
   // La prueba de la firma (Ajustes → Conexiones) manda un cuerpo vacío: contesta 200, pero no cuenta como aviso de Meta.
   if (valores.some((v) => (v?.messages?.length ?? 0) > 0 || (v?.statuses?.length ?? 0) > 0)) registrarWebhook("valido");
 
